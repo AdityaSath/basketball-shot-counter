@@ -95,7 +95,7 @@ def filter_frame(frame: pd.DataFrame, config: ProcessingConfig) -> pd.DataFrame:
     times = result.seconds_elapsed.to_numpy()
     result["edge_affected"] = ((times - times[0] < config.edge_margin_s) |
                                (times[-1] - times < config.edge_margin_s))
-    return result.loc[:, OUTPUT_COLUMNS]
+    return result.loc[:, list(OUTPUT_COLUMNS)]
 
 
 def read_and_filter_recording(directory: Path, config: ProcessingConfig | None = None):

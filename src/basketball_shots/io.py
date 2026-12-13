@@ -37,12 +37,13 @@ def load_sensor(path: Path, max_gap_s: float = 0.05) -> SensorStream:
         raise ValueError(f"{path}: gap {np.max(dt):.4f}s exceeds {max_gap_s}s; "
                          "split the recording or review it before processing")
     median_dt = float(np.median(dt))
+    magnitude = np.linalg.norm(axes, axis=1)
     quality = {
         "samples": len(values), "start_s": float(times[0]), "end_s": float(times[-1]),
         "median_hz": 1 / median_dt, "median_interval_s": median_dt,
         "max_gap_s": float(np.max(dt)), "interval_std_s": float(np.std(dt)),
-        "axis_min": axes.min(axis=0).tolist(), "axis_max": axes.max(axis=0).tolist(),
-        "axis_mean": axes.mean(axis=0).tolist(), "axis_std": axes.std(axis=0).tolist(),
+        "magnitude_min": float(magnitude.min()), "magnitude_max": float(magnitude.max()),
+        "magnitude_mean": float(magnitude.mean()), "magnitude_std": float(magnitude.std()),
     }
     return SensorStream(times, axes, quality)
 

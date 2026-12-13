@@ -2,6 +2,10 @@
 
 The selected offline filters are **fourth-order Butterworth low-pass**, with a
 **5 Hz accelerometer cutoff** and **10 Hz gyroscope cutoff**.
+The only signal channels are **`accel_magnitude` and `gyro_magnitude`**.
+Magnitudes are calculated from the original axes before any resampling or
+smoothing. All later segmentation, classification features, and shot counting
+must use these channels. Time and the edge flag are metadata, not model features.
 
 Run from the repository directory:
 
@@ -55,27 +59,33 @@ comparison plots, and their plotting scripts have been removed.
 2. Reject missing/nonfinite values, duplicate/decreasing timestamps, fewer than
    32 input samples, or gaps larger than 50 ms. All selected inputs are validated
    and filtered before output files are changed.
-3. Find the shared accelerometer/gyro time span and interpolate axes onto a
-   **100 Hz grid**, keeping the original elapsed-time origin. Trim nonoverlapping
-   stream ends. Use anti-alias filtering before any downsampling.
-4. Apply **5 Hz acceleration / 10 Hz gyro Butterworth filters independently to
-   each axis** over the entire recording. Use SciPy second-order sections with
+3. Calculate `sqrt(x*x + y*y + z*z)` at each original sample, separately for the
+   accelerometer and gyroscope. Raw axes are used only for this calculation.
+4. Find the shared accelerometer/gyro time span and interpolate the **magnitudes**
+   onto a **100 Hz grid**, keeping the original elapsed-time origin. Trim
+   nonoverlapping ends. Anti-alias filtering, when needed before downsampling,
+   also operates on the scalar magnitudes.
+5. Apply **5 Hz acceleration / 10 Hz gyro Butterworth filters to the magnitudes**
+   over the entire recording. Use SciPy second-order sections with
    forward/backward filtering (`sosfiltfilt`). No median or moving-average stage
    is stacked on top.
-5. Compute accelerometer and gyroscope magnitudes from their filtered axes.
 6. Flag the first and last 0.5 seconds with `edge_affected` for review, then save
-   the channels and timing metadata.
+   only the two magnitude channels and timing metadata. Filtering a magnitude
+   differs from taking the magnitude of filtered axes; this pipeline uses the
+   former throughout.
 
 Each smoothed CSV contains:
 
 ```text
-seconds_elapsed,
-accel_x,accel_y,accel_z,gyro_x,gyro_y,gyro_z,
-accel_magnitude,gyro_magnitude,edge_affected
+seconds_elapsed,accel_magnitude,gyro_magnitude,edge_affected
 ```
 
 `manifest.json` records the selected settings, package versions, source hashes,
 sample counts, timing statistics, stream trimming, and anti-alias decisions.
+Its `model_input_columns` lists only the two magnitude channels, matching
+`MAGNITUDE_COLUMNS` in `preprocessing.py`, the shared input contract for later
+feature extraction and counting. Raw axes, orientation, gravity, and timestamps
+must not be added as signal features.
 The edge flag is a review convention, not a guarantee about transient duration.
 
 These are offline filters that use future samples. Order 4 describes the
@@ -98,3 +108,5 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 Checks cover input validation, reversed axis order, asynchronous alignment,
 constant-signal preservation, low-pass response, independent sensor cutoffs,
 anti-aliasing, and reading/filtering a complete recording without changing inputs.
+A rotating-vector regression check verifies magnitude is computed before either
+resampling or filtering; the exported schema excludes individual axes.

@@ -13,6 +13,10 @@ The selected filters are **5 Hz low-pass Butterworth for acceleration** and
 **10 Hz low-pass Butterworth for gyroscope**, both fourth-order designs with
 offline forward/backward application. Raw and smoothed data are the only retained
 data sets; exploratory filter comparisons have been removed.
+All processing uses **accelerometer magnitude and gyroscope magnitude only**.
+Compute `sqrt(x² + y² + z²)` at each original sample, then align/resample and filter
+those two scalar signals. Segmentation, features, classification, and counting
+must use those magnitude channels; timestamps and edge flags are metadata.
 No shot detector or classifier has been trained, and no accuracy results exist yet.
 
 ## Prepared data
@@ -32,7 +36,7 @@ basketball-shot-counter/
   data/
     raw/<archive-stem>/*.csv       Extracted streams, one directory per recording
     raw/inventory.csv              Recording and timing inventory
-    smoothed/<archive-stem>.csv    Aligned, selected-filter sensor channels
+    smoothed/<archive-stem>.csv    Two filtered magnitudes, time, edge flag
     smoothed/manifest.json         Settings, source hashes, and timing QA
   README.md
   scripts/prepare_data.py
@@ -84,9 +88,10 @@ guess their labels or use model predictions as evaluation ground truth.
 ## Pipeline to implement in Python
 
 ```text
-Recording manifest + sensor CSVs
-  → validate, synchronize, resample
-  → filter / smooth
+Recording manifest + raw sensor CSVs
+  → validate axes and compute raw accelerometer/gyro magnitudes
+  → synchronize and resample the two magnitude signals
+  → filter / smooth magnitudes
   → detect candidate shot events and extract windows
   → compute time/frequency features
   → classify each candidate and reject background
@@ -145,17 +150,18 @@ those results, that holdout becomes development data and a new test set is neede
 - Confirm units and whether `Accelerometer.csv` already excludes gravity using
   app documentation and stationary development segments. The exported values and
   separate Gravity stream suggest this possibility; do not subtract gravity twice.
-- Align accelerometer and gyroscope on their shared time span and resample to
-  a common 100 Hz grid if timing checks support it. Interpolate only short gaps;
+- Compute accelerometer and gyro magnitudes from original x/y/z samples first.
+  Align these scalar signals on their shared time span and resample to a common
+  100 Hz grid. Interpolate only short gaps;
   flag or split long gaps. Use anti-alias filtering before any downsampling.
 - Use the selected fourth-order Butterworth low-pass filter at 5 Hz for acceleration;
   use the selected fourth-order 10 Hz Butterworth low-pass for gyroscope.
 - For offline analysis, use second-order sections and `sosfiltfilt`; document that
   this uses future samples. A live streaming demo needs a causal filter and an
   explicit latency budget. Filter within each recording, never across files.
-- Retain x/y/z plus acceleration and angular-speed magnitudes. Bicep orientation
-  can vary; compare magnitude-only versus axes-plus-magnitudes rather than assuming
-  phone orientation is identical for every participant.
+- Export only `accel_magnitude` and `gyro_magnitude`, plus time and the edge flag.
+  All later segmentation, feature engineering, classification, and counting use
+  these two scalar signals. Raw x/y/z are used only to calculate magnitudes.
 
 ### 4. Segment individual shots and reject background
 
@@ -192,9 +198,11 @@ boundary-padding policy; account for excluded edge events when reporting results
 
 ### 5. Features and classifiers
 
-For each axis and magnitude, start with mean, standard deviation, RMS, min/max,
-range, and interquartile range. Add peak prominence/count, jerk RMS, and selected
-axis correlations if useful. Define jerk using the actual time step.
+For each of the two magnitude channels, start with mean, standard deviation, RMS,
+min/max, range, and interquartile range. Add peak prominence/count and magnitude
+derivative RMS if useful; calculate derivatives using the actual time step.
+No per-axis features or axis correlations are used. The derivative of acceleration
+magnitude is a scalar-change feature, not the full vector jerk magnitude.
 
 For a frequency-feature extension, demean and taper windows before computing
 dominant frequency and band energies, initially 0.5–3, 3–8, and 8–15 Hz. Compare

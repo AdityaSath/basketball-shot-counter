@@ -1,4 +1,4 @@
-"""Signal-level checks for alignment, axis isolation, and filter behavior."""
+"""Magnitude-only processing, timing alignment, and selected filter behavior."""
 
 from pathlib import Path
 import tempfile
@@ -9,7 +9,7 @@ import pandas as pd
 
 from basketball_shots.io import load_sensor
 from basketball_shots.preprocessing import (
-    AXES, ProcessingConfig, butterworth_filter, filter_frame,
+    MAGNITUDE_COLUMNS, OUTPUT_COLUMNS, ProcessingConfig, butterworth_filter, filter_frame,
     read_and_filter_recording, synchronize,
 )
 
@@ -54,15 +54,17 @@ class PreprocessingTests(unittest.TestCase):
             self.assertAlmostEqual(frame.seconds_elapsed.iloc[0], 0.037)
             self.assertLessEqual(frame.seconds_elapsed.iloc[-1], streams["accel"].time[-1])
             np.testing.assert_allclose(np.diff(frame.seconds_elapsed), 0.01, atol=1e-14)
-            np.testing.assert_allclose(frame.accel_x, frame.gyro_x, atol=1e-12)
+            np.testing.assert_allclose(frame.accel_magnitude, frame.gyro_magnitude, atol=1e-12)
+            self.assertEqual(list(frame.columns), ["seconds_elapsed", *MAGNITUDE_COLUMNS])
 
-    def test_filters_preserve_constant_axes_and_recompute_magnitude(self):
-        values = np.tile([1., 2., 3., 4., 5., 6.], (1000, 1))
-        frame = pd.DataFrame(values, columns=AXES)
+    def test_filters_preserve_constant_magnitudes_and_export_no_axes(self):
+        values = np.tile([np.sqrt(14), np.sqrt(77)], (1000, 1))
+        frame = pd.DataFrame(values, columns=MAGNITUDE_COLUMNS)
         frame.insert(0, "seconds_elapsed", np.arange(len(frame)) / 100)
+        frame["accel_x"] = 9999.0  # An extra/legacy axis must not enter outputs.
         result = filter_frame(frame, self.config)
-        np.testing.assert_allclose(result[AXES], values, atol=1e-10)
-        np.testing.assert_allclose(result.accel_magnitude, np.sqrt(14), atol=1e-10)
+        np.testing.assert_allclose(result[list(MAGNITUDE_COLUMNS)], values, atol=1e-10)
+        self.assertEqual(tuple(result.columns), OUTPUT_COLUMNS)
         self.assertTrue(result.edge_affected.iloc[0])
         self.assertFalse(result.edge_affected.iloc[500])
 
@@ -78,15 +80,15 @@ class PreprocessingTests(unittest.TestCase):
 
     def test_selected_acceleration_cutoff_is_independent_of_gyro(self):
         time = np.arange(2000) / 100
-        values = np.tile(np.sin(2 * np.pi * 8 * time)[:, None], (1, 6))
-        frame = pd.DataFrame(values, columns=AXES)
+        values = np.tile((2 + .5 * np.sin(2 * np.pi * 8 * time))[:, None], (1, 2))
+        frame = pd.DataFrame(values, columns=MAGNITUDE_COLUMNS)
         frame.insert(0, "seconds_elapsed", time)
         result = filter_frame(frame, self.config)
         interior = slice(100, -100)
         # Default 5 Hz acceleration filter strongly suppresses 8 Hz; the
         # selected 10 Hz gyro filter retains most of that component.
-        self.assertLess(np.std(result.accel_x.iloc[interior]), .05)
-        self.assertGreater(np.std(result.gyro_x.iloc[interior]), .6)
+        self.assertLess(np.std(result.accel_magnitude.iloc[interior]), .025)
+        self.assertGreater(np.std(result.gyro_magnitude.iloc[interior]), .3)
 
     def test_read_and_filter_recording_runs_complete_selected_pipeline(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -97,6 +99,7 @@ class PreprocessingTests(unittest.TestCase):
             frame, quality = read_and_filter_recording(directory)
             self.assertEqual(set(quality), {"accel", "gyro"})
             self.assertEqual(len(frame), 400)
+            self.assertEqual(tuple(frame.columns), OUTPUT_COLUMNS)
             self.assertTrue(np.isfinite(frame.select_dtypes(include="number")).all().all())
             for name, content in originals.items():
                 self.assertEqual((directory / name).read_bytes(), content)
@@ -107,12 +110,29 @@ class PreprocessingTests(unittest.TestCase):
             path = Path(folder) / "sensor.csv"
             self.write_sensor(path, time)
             frame = pd.read_csv(path)
-            frame[["x", "y", "z"]] = np.sin(2 * np.pi * 80 * time)[:, None] * np.ones((1, 3))
+            frame["x"] = 1 + .5 * np.sin(2 * np.pi * 80 * time)
+            frame[["y", "z"]] = 0.0
             frame.to_csv(path, index=False)
             streams = {name: load_sensor(path) for name in ("accel", "gyro")}
             output, qa = synchronize(streams, self.config)
             self.assertTrue(qa["accel"]["anti_alias_applied"])
-            self.assertLess(np.sqrt(np.mean(output.accel_x.iloc[100:-100] ** 2)), 0.01)
+            self.assertLess(np.sqrt(np.mean((output.accel_magnitude.iloc[100:-100] - 1) ** 2)), 0.01)
+
+    def test_compute_magnitude_before_resampling_and_filtering(self):
+        # Rotating vectors have constant magnitude. Filtering/interpolating axes
+        # first would shrink the norm, particularly at these high frequencies.
+        for sample_rate, rotation_hz in ((50, 20), (200, 80)):
+            with self.subTest(sample_rate=sample_rate), tempfile.TemporaryDirectory() as folder:
+                directory = Path(folder)
+                time = np.arange(sample_rate * 4) / sample_rate
+                source = pd.DataFrame({"seconds_elapsed": time,
+                                       "x": np.cos(2 * np.pi * rotation_hz * time),
+                                       "y": np.sin(2 * np.pi * rotation_hz * time),
+                                       "z": np.zeros(len(time))})
+                for filename in ("Accelerometer.csv", "Gyroscope.csv"):
+                    source.to_csv(directory / filename, index=False)
+                output, _ = read_and_filter_recording(directory)
+                np.testing.assert_allclose(output[list(MAGNITUDE_COLUMNS)], 1.0, atol=1e-12)
 
 
 if __name__ == "__main__":
