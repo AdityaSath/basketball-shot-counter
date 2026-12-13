@@ -7,11 +7,12 @@ This project counts attempts; made/missed baskets require separate ground truth.
 
 Current status: data extracted and inventoried; the first Python preprocessing
 stage is implemented. Run `.venv/bin/python scripts/process_data.py` to create
-synchronized, filtered CSV variants and comparison plots. See
+one synchronized, smoothed CSV per recording in `data/smoothed/`. See
 [data processing](docs/data-processing.md) for setup, methods, outputs, and checks.
-The team selected a **5 Hz low-pass Butterworth filter for acceleration**
-(fourth-order design, offline forward/backward application). Gyroscope filtering
-is still under review; the 10 Hz gyro variant remains an experimental candidate.
+The selected filters are **5 Hz low-pass Butterworth for acceleration** and
+**10 Hz low-pass Butterworth for gyroscope**, both fourth-order designs with
+offline forward/backward application. Raw and smoothed data are the only retained
+data sets; exploratory filter comparisons have been removed.
 No shot detector or classifier has been trained, and no accuracy results exist yet.
 
 ## Prepared data
@@ -29,15 +30,18 @@ The default data directory is this repository's `data/` directory:
 ```text
 basketball-shot-counter/
   data/
-    *.zip                         Original archives, retained
     raw/<archive-stem>/*.csv       Extracted streams, one directory per recording
-    inventory.csv                 Generated recording and timing inventory
+    raw/inventory.csv              Recording and timing inventory
+    smoothed/<archive-stem>.csv    Aligned, selected-filter sensor channels
+    smoothed/manifest.json         Settings, source hashes, and timing QA
   README.md
   scripts/prepare_data.py
 ```
 
-Preparation is repeatable, checks ZIP content integrity, and refuses to overwrite
-an extracted file whose content has changed. `inventory.csv` is regenerated;
+Preparation checks ZIP content integrity and refuses to overwrite an extracted
+file whose content has changed. ZIPs are removed after successful extraction and
+inventory writing to avoid retaining duplicate raw data. Running it with no new
+ZIPs leaves existing recordings alone. `raw/inventory.csv` is updated;
 store human corrections in a separate manifest during implementation.
 
 Observed on December 13, 2026:
@@ -145,8 +149,7 @@ those results, that holdout becomes development data and a new test set is neede
   a common 100 Hz grid if timing checks support it. Interpolate only short gaps;
   flag or split long gaps. Use anti-alias filtering before any downsampling.
 - Use the selected fourth-order Butterworth low-pass filter at 5 Hz for acceleration;
-  retain 10 Hz for gyroscope as an experimental candidate under review. Compare unfiltered signals
-  and a simple approximately 100 ms moving average as the smoothing baseline.
+  use the selected fourth-order 10 Hz Butterworth low-pass for gyroscope.
 - For offline analysis, use second-order sections and `sosfiltfilt`; document that
   this uses future samples. A live streaming demo needs a causal filter and an
   explicit latency budget. Filter within each recording, never across files.
@@ -256,8 +259,8 @@ Loading and preprocessing are implemented; the remaining modules are planned:
 
 ```text
 src/basketball_shots/
-  io.py             # Manifest, CSV loading, synchronization, validation
-  preprocessing.py  # Resampling and filtering
+  io.py             # CSV loading and validation (implemented)
+  preprocessing.py  # Reading, synchronization, resampling, selected filters (implemented)
   segmentation.py   # Candidate detection, event/sliding windows, deduplication
   features.py       # Time/frequency features
   train.py          # Group-aware CV, small grids, model export
@@ -265,7 +268,7 @@ src/basketball_shots/
   predict.py        # Full recording → events and counts; no class from filename
 scripts/
   prepare_data.py   # Implemented
-  process_data.py   # Implemented filtering, synchronization, reports, plots
+  process_data.py   # Implemented: raw CSVs → smoothed CSVs and processing manifest
   plot_recording.py # Planned annotation and QA plots
 configs/
   baseline.yaml

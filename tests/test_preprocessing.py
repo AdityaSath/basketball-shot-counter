@@ -9,7 +9,8 @@ import pandas as pd
 
 from basketball_shots.io import load_sensor
 from basketball_shots.preprocessing import (
-    AXES, METHODS, ProcessingConfig, process_frame, smooth, synchronize,
+    AXES, ProcessingConfig, butterworth_filter, filter_frame,
+    read_and_filter_recording, synchronize,
 )
 
 
@@ -59,17 +60,16 @@ class PreprocessingTests(unittest.TestCase):
         values = np.tile([1., 2., 3., 4., 5., 6.], (1000, 1))
         frame = pd.DataFrame(values, columns=AXES)
         frame.insert(0, "seconds_elapsed", np.arange(len(frame)) / 100)
-        for method in METHODS:
-            result = process_frame(frame, method, self.config)
-            np.testing.assert_allclose(result[AXES], values, atol=1e-10)
-            np.testing.assert_allclose(result.accel_magnitude, np.sqrt(14), atol=1e-10)
-            self.assertTrue(result.edge_affected.iloc[0])
-            self.assertFalse(result.edge_affected.iloc[500])
+        result = filter_frame(frame, self.config)
+        np.testing.assert_allclose(result[AXES], values, atol=1e-10)
+        np.testing.assert_allclose(result.accel_magnitude, np.sqrt(14), atol=1e-10)
+        self.assertTrue(result.edge_affected.iloc[0])
+        self.assertFalse(result.edge_affected.iloc[500])
 
     def test_lowpass_retains_motion_and_attenuates_high_frequency(self):
         time = np.arange(2000) / 100
         low, high = np.sin(2 * np.pi * 2 * time), np.sin(2 * np.pi * 30 * time)
-        result = smooth((low + high)[:, None], "butterworth", self.config)[:, 0]
+        result = butterworth_filter((low + high)[:, None], cutoff_hz=10)[:, 0]
         interior = slice(100, -100)
         low_amplitude = 2 * np.mean(result[interior] * low[interior])
         high_amplitude = 2 * np.mean(result[interior] * high[interior])
@@ -81,12 +81,25 @@ class PreprocessingTests(unittest.TestCase):
         values = np.tile(np.sin(2 * np.pi * 8 * time)[:, None], (1, 6))
         frame = pd.DataFrame(values, columns=AXES)
         frame.insert(0, "seconds_elapsed", time)
-        result = process_frame(frame, "butterworth", self.config)
+        result = filter_frame(frame, self.config)
         interior = slice(100, -100)
         # Default 5 Hz acceleration filter strongly suppresses 8 Hz; the
-        # separate 10 Hz gyro candidate retains most of that component.
+        # selected 10 Hz gyro filter retains most of that component.
         self.assertLess(np.std(result.accel_x.iloc[interior]), .05)
         self.assertGreater(np.std(result.gyro_x.iloc[interior]), .6)
+
+    def test_read_and_filter_recording_runs_complete_selected_pipeline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            for filename in ("Accelerometer.csv", "Gyroscope.csv"):
+                self.write_sensor(directory / filename, np.arange(400) / 100)
+            originals = {p.name: p.read_bytes() for p in directory.iterdir()}
+            frame, quality = read_and_filter_recording(directory)
+            self.assertEqual(set(quality), {"accel", "gyro"})
+            self.assertEqual(len(frame), 400)
+            self.assertTrue(np.isfinite(frame.select_dtypes(include="number")).all().all())
+            for name, content in originals.items():
+                self.assertEqual((directory / name).read_bytes(), content)
 
     def test_downsampling_suppresses_aliasing(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -1,31 +1,30 @@
-"""Shared synchronization, resampling, filtering, and diagnostic functions.
+"""Read sensor axes, compute magnitudes, then synchronize and filter magnitudes.
 
-All smoothers here use future samples and are intended for offline recordings.
+Selected offline pipeline: acceleration 5 Hz, gyro 10 Hz, order 4, at 100 Hz.
 """
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy import ndimage, signal
+from scipy import signal
 
-from .io import SensorStream
+from .io import SensorStream, load_recording
 
 
-AXES = [f"{sensor}_{axis}" for sensor in ("accel", "gyro") for axis in "xyz"]
-METHODS = ("none", "moving_average", "median", "savgol", "butterworth")
+# The only sensor inputs for segmentation, feature extraction, classification,
+# and counting. Time/edge flags are metadata and must not become model features.
+MAGNITUDE_COLUMNS = ("accel_magnitude", "gyro_magnitude")
+OUTPUT_COLUMNS = ("seconds_elapsed", *MAGNITUDE_COLUMNS, "edge_affected")
 
 
 @dataclass(frozen=True)
 class ProcessingConfig:
     sample_rate_hz: float = 100.0
     max_gap_s: float = 0.05
-    average_window_s: float = 0.11
-    median_window_s: float = 0.05
-    savgol_window_s: float = 0.11
-    savgol_polyorder: int = 3
-    cutoff_hz: float = 10.0
     accel_cutoff_hz: float = 5.0
+    gyro_cutoff_hz: float = 10.0
     butter_order: int = 4
     edge_margin_s: float = 0.5
 
@@ -33,44 +32,33 @@ class ProcessingConfig:
         for key, value in asdict(self).items():
             if not np.isfinite(value) or value <= 0:
                 raise ValueError(f"{key} must be finite and positive")
-        if max(self.cutoff_hz, self.accel_cutoff_hz) >= self.sample_rate_hz / 2:
+        if max(self.gyro_cutoff_hz, self.accel_cutoff_hz) >= self.sample_rate_hz / 2:
             raise ValueError("Both cutoff frequencies must be below the output Nyquist frequency")
-        if not isinstance(self.butter_order, int) or not isinstance(self.savgol_polyorder, int):
-            raise ValueError("Filter orders must be integers")
-        if self.savgol_polyorder >= odd_window(self.savgol_window_s, self.sample_rate_hz):
-            raise ValueError("Savitzky–Golay polynomial order must be less than window length")
-
-
-def odd_window(seconds: float, fs: float) -> int:
-    """Use the closest rounded sample count, increased to an odd number."""
-    count = max(3, int(round(seconds * fs)))
-    return count if count % 2 else count + 1
-
-
-def _interpolate_axes(time, axes, grid):
-    return np.column_stack([np.interp(grid, time, axes[:, i]) for i in range(3)])
+        if not isinstance(self.butter_order, int):
+            raise ValueError("Butterworth order must be an integer")
 
 
 def _resample(stream: SensorStream, grid: np.ndarray, target_fs: float):
+    """Compute raw magnitude first; all interpolation/filtering is scalar."""
     native_fs = stream.quality["median_hz"]
     anti_alias = native_fs > target_fs * (1 + 1e-6)
-    axes, time = stream.axes, stream.time
+    magnitude, time = np.linalg.norm(stream.axes, axis=1), stream.time
     if anti_alias:
         # First regularize timing; digital filters assume uniform sampling.
         native_grid = time[0] + np.arange(
             int(np.floor((time[-1] - time[0]) * native_fs)) + 1) / native_fs
-        uniform = _interpolate_axes(time, axes, native_grid)
+        uniform = np.interp(native_grid, time, magnitude)
         sos = signal.butter(6, 0.45 * target_fs, fs=native_fs, output="sos")
-        uniform = signal.sosfiltfilt(sos, uniform, axis=0)
+        uniform = signal.sosfiltfilt(sos, uniform)
         # Append the final original time with the last filtered value only when
         # needed for endpoint interpolation, over less than one native interval.
         time = np.append(native_grid, stream.time[-1]) if native_grid[-1] < stream.time[-1] else native_grid
-        axes = np.vstack([uniform, uniform[-1]]) if len(time) > len(uniform) else uniform
-    return _interpolate_axes(time, axes, grid), anti_alias
+        magnitude = np.append(uniform, uniform[-1]) if len(time) > len(uniform) else uniform
+    return np.interp(grid, time, magnitude), anti_alias
 
 
 def synchronize(streams: dict, config: ProcessingConfig):
-    """Common elapsed-time grid on the sensors' shared span; no zero time reset."""
+    """Align raw magnitudes on the shared elapsed-time span; preserve time origin."""
     start = max(s.time[0] for s in streams.values())
     end = min(s.time[-1] for s in streams.values())
     count = int(np.floor((end - start) * config.sample_rate_hz)) + 1
@@ -81,76 +69,43 @@ def synchronize(streams: dict, config: ProcessingConfig):
     quality = {}
     for name in ("accel", "gyro"):
         stream = streams[name]
-        axes, anti_alias = _resample(stream, grid, config.sample_rate_hz)
-        for i, axis in enumerate("xyz"):
-            frame[f"{name}_{axis}"] = axes[:, i]
+        magnitude, anti_alias = _resample(stream, grid, config.sample_rate_hz)
+        frame[f"{name}_magnitude"] = magnitude
         quality[name] = dict(stream.quality, anti_alias_applied=anti_alias,
                              trimmed_start_s=float(start - stream.time[0]),
                              trimmed_end_s=float(stream.time[-1] - grid[-1]))
     return frame, quality
 
 
-def smooth(values: np.ndarray, method: str, config: ProcessingConfig) -> np.ndarray:
-    if method not in METHODS:
-        raise ValueError(f"Unknown method {method!r}; choose from {METHODS}")
-    if method == "none":
-        return values.copy()
-    if method == "butterworth":
-        sos = signal.butter(config.butter_order, config.cutoff_hz,
-                            fs=config.sample_rate_hz, output="sos")
-        return signal.sosfiltfilt(sos, values, axis=0)
-    window_s = {"moving_average": config.average_window_s,
-                "median": config.median_window_s, "savgol": config.savgol_window_s}[method]
-    window = odd_window(window_s, config.sample_rate_hz)
-    if window > len(values):
-        raise ValueError(f"{method}: {window}-sample window exceeds recording length")
-    if method == "moving_average":
-        return ndimage.uniform_filter1d(values, size=window, axis=0, mode="reflect")
-    if method == "median":
-        return ndimage.median_filter(values, size=(window, 1), mode="reflect")
-    return signal.savgol_filter(values, window, config.savgol_polyorder, axis=0, mode="interp")
+def butterworth_filter(values: np.ndarray, cutoff_hz: float,
+                       sample_rate_hz: float = 100.0, order: int = 4) -> np.ndarray:
+    """Low-pass a magnitude signal using offline forward/backward SOS."""
+    sos = signal.butter(order, cutoff_hz, fs=sample_rate_hz, output="sos")
+    return signal.sosfiltfilt(sos, values, axis=0)
 
 
-def process_frame(frame: pd.DataFrame, method: str, config: ProcessingConfig):
-    result = frame.copy()
-    for sensor in ("accel", "gyro"):
-        columns = [f"{sensor}_{a}" for a in "xyz"]
-        sensor_config = (replace(config, cutoff_hz=config.accel_cutoff_hz)
-                         if sensor == "accel" and method == "butterworth" else config)
-        result[columns] = smooth(frame[columns].to_numpy(), method, sensor_config)
-    for sensor in ("accel", "gyro"):
-        result[f"{sensor}_magnitude"] = np.linalg.norm(
-            result[[f"{sensor}_{a}" for a in "xyz"]].to_numpy(), axis=1)
+def filter_frame(frame: pd.DataFrame, config: ProcessingConfig) -> pd.DataFrame:
+    """Smooth only magnitudes and export only magnitudes plus timing metadata."""
+    result = frame.loc[:, ["seconds_elapsed", *MAGNITUDE_COLUMNS]].copy()
+    for sensor, cutoff in (("accel", config.accel_cutoff_hz),
+                           ("gyro", config.gyro_cutoff_hz)):
+        column = f"{sensor}_magnitude"
+        result[column] = butterworth_filter(frame[column].to_numpy(), cutoff,
+                                            config.sample_rate_hz, config.butter_order)
     times = result.seconds_elapsed.to_numpy()
     result["edge_affected"] = ((times - times[0] < config.edge_margin_s) |
                                (times[-1] - times < config.edge_margin_s))
-    return result
+    return result.loc[:, OUTPUT_COLUMNS]
 
 
-def diagnostics(baseline: pd.DataFrame, processed: pd.DataFrame, fs: float):
-    """Descriptive distortion metrics, not estimates of noise or shot accuracy."""
-    rows = []
-    interior = ~processed.edge_affected.to_numpy()
-    if interior.sum() < 32:
-        raise ValueError("Not enough interior samples after excluding filter edges")
-    for sensor in ("accel", "gyro"):
-        columns = [f"{sensor}_{a}" for a in "xyz"]
-        before = baseline.loc[interior, columns].to_numpy()
-        after = processed.loc[interior, columns].to_numpy()
-        freq, power = signal.welch(after, fs=fs, nperseg=min(256, len(after)), axis=0)
-        power = power.sum(axis=1)
-        total = float(power.sum())
-        magnitude_before = np.linalg.norm(before, axis=1)
-        magnitude_after = np.linalg.norm(after, axis=1)
-        peak_before = float(magnitude_before.max())
-        rough_before = float(np.sqrt(np.mean(np.diff(before, axis=0) ** 2)))
-        rough_after = float(np.sqrt(np.mean(np.diff(after, axis=0) ** 2)))
-        rows.append({
-            "sensor": sensor, "interior_samples": len(after),
-            "rms_change": float(np.sqrt(np.mean((after - before) ** 2))),
-            "sample_difference_rms": rough_after,
-            "roughness_ratio": rough_after / rough_before if rough_before else None,
-            "peak_magnitude_ratio": float(magnitude_after.max()) / peak_before if peak_before else None,
-            "power_fraction_above_15hz": float(power[freq > 15].sum()) / total if total else None,
-        })
-    return rows
+def read_and_filter_recording(directory: Path, config: ProcessingConfig | None = None):
+    """Read original CSVs and return smoothed magnitudes and timing QA.
+
+    Uses seconds_elapsed, keeps only the shared sensor span, rejects invalid
+    values/large gaps, and never modifies source files. Axes are only used to
+    calculate raw magnitudes before any resampling or smoothing. No labels are required.
+    """
+    config = config or ProcessingConfig()
+    streams = load_recording(Path(directory), max_gap_s=config.max_gap_s)
+    aligned, quality = synchronize(streams, config)
+    return filter_frame(aligned, config), quality

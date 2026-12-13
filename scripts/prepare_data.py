@@ -1,6 +1,7 @@
 """Extract original recordings and inventory accelerometer/gyroscope streams.
 
 Uses only Python's standard library. Filenames supply hints, never verified labels.
+Input ZIPs are removed after successful extraction and inventory writing.
 """
 
 import argparse
@@ -48,6 +49,9 @@ def filename_hints(stem):
 def prepare(data_dir):
     archives = sorted(data_dir.glob("*.zip"))
     if not archives:
+        if any((data_dir / "raw").glob("*/Accelerometer.csv")):
+            print("No new ZIPs; existing raw recordings are ready.")
+            return
         raise ValueError(f"No ZIP archives in {data_dir}")
     rows = []
     for archive in archives:
@@ -88,11 +92,22 @@ def prepare(data_dir):
             row.update({f"{sensor.lower()}_{key}": value
                         for key, value in profile(destination / f"{sensor}.csv").items()})
         rows.append(row)
-    inventory = data_dir / "inventory.csv"
+    inventory = data_dir / "raw" / "inventory.csv"
+    if inventory.exists():
+        with inventory.open(newline="", encoding="utf-8") as stream:
+            previous = {row["recording_id"]: row for row in csv.DictReader(stream)}
+        previous.update({row["recording_id"]: row for row in rows})
+        inventory_rows = [previous[key] for key in sorted(previous)]
+    else:
+        inventory_rows = rows
     with inventory.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(inventory_rows)
+    # Extraction, metadata parsing, and inventory writing have all succeeded.
+    # The byte-identical extracted CSVs are now the retained raw source.
+    for archive in archives:
+        archive.unlink()
     print(f"Prepared {len(rows)} recordings in {data_dir / 'raw'}")
     print(f"Inventory: {inventory}")
     for row in rows:
