@@ -17,7 +17,14 @@ All processing uses **accelerometer magnitude and gyroscope magnitude only**.
 Compute `sqrt(x² + y² + z²)` at each original sample, then align/resample and filter
 those two scalar signals. Segmentation, features, classification, and counting
 must use those magnitude channels; timestamps and edge flags are metadata.
-No shot detector or classifier has been trained, and no accuracy results exist yet.
+A class-specific `find_peaks` counting baseline is implemented. Run
+`.venv/bin/python scripts/count_shots.py` for independent accel/gyro counts per
+collection session; see [counting](docs/counting.md) for settings and usage.
+Layups, free throws, and three-pointers have separate routines with literal
+parameters. The report currently routes using filename hints or a manual type;
+later the classifier's predicted type will select the routine. Unlabeled sessions
+require an explicit type and otherwise show `N/A` counts.
+No classifier has been trained, and counting accuracy has not yet been evaluated.
 
 ## Prepared data
 
@@ -269,6 +276,7 @@ Loading and preprocessing are implemented; the remaining modules are planned:
 src/basketball_shots/
   io.py             # CSV loading and validation (implemented)
   preprocessing.py  # Reading, synchronization, resampling, selected filters (implemented)
+  counting.py       # Class-specific magnitude-based find_peaks routines (implemented)
   segmentation.py   # Candidate detection, event/sliding windows, deduplication
   features.py       # Time/frequency features
   train.py          # Group-aware CV, small grids, model export
@@ -277,6 +285,7 @@ src/basketball_shots/
 scripts/
   prepare_data.py   # Implemented
   process_data.py   # Implemented: raw CSVs → smoothed CSVs and processing manifest
+  count_shots.py    # Implemented: print accel/gyro counts for every session
   plot_recording.py # Planned annotation and QA plots
 configs/
   baseline.yaml
