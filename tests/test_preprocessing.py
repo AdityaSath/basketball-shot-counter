@@ -1,0 +1,106 @@
+"""Signal-level checks for alignment, axis isolation, and filter behavior."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import numpy as np
+import pandas as pd
+
+from basketball_shots.io import load_sensor
+from basketball_shots.preprocessing import (
+    AXES, METHODS, ProcessingConfig, process_frame, smooth, synchronize,
+)
+
+
+class PreprocessingTests(unittest.TestCase):
+    def setUp(self):
+        self.config = ProcessingConfig()
+
+    def write_sensor(self, path, time):
+        # Reversed header order matches the real export; epoch integers exceed 2**53.
+        pd.DataFrame({"time": np.full(len(time), 1797025221907743000, dtype=np.int64),
+                      "seconds_elapsed": time, "z": 3 * time, "y": 2 * time,
+                      "x": time}).to_csv(path, index=False)
+
+    def test_loader_selects_axes_by_name_and_rejects_bad_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sensor.csv"
+            times = np.arange(100) / 100
+            self.write_sensor(path, times)
+            stream = load_sensor(path)
+            np.testing.assert_allclose(stream.axes, times[:, None] * [1, 2, 3])
+            for bad_time in (np.r_[times[:50], times[49], times[51:]],
+                             np.r_[times[:50], times[50:] + 1]):
+                self.write_sensor(path, bad_time)
+                with self.assertRaises(ValueError):
+                    load_sensor(path)
+            self.write_sensor(path, times)
+            frame = pd.read_csv(path)
+            frame.loc[10, "x"] = np.nan
+            frame.to_csv(path, index=False)
+            with self.assertRaises(ValueError):
+                load_sensor(path)
+
+    def test_shared_span_keeps_sensor_alignment_and_time_origin(self):
+        with tempfile.TemporaryDirectory() as folder:
+            streams = {}
+            for name, start in (("accel", 0.033), ("gyro", 0.037)):
+                path = Path(folder) / f"{name}.csv"
+                self.write_sensor(path, start + np.arange(200) / 100)
+                streams[name] = load_sensor(path)
+            frame, _ = synchronize(streams, self.config)
+            self.assertAlmostEqual(frame.seconds_elapsed.iloc[0], 0.037)
+            self.assertLessEqual(frame.seconds_elapsed.iloc[-1], streams["accel"].time[-1])
+            np.testing.assert_allclose(np.diff(frame.seconds_elapsed), 0.01, atol=1e-14)
+            np.testing.assert_allclose(frame.accel_x, frame.gyro_x, atol=1e-12)
+
+    def test_filters_preserve_constant_axes_and_recompute_magnitude(self):
+        values = np.tile([1., 2., 3., 4., 5., 6.], (1000, 1))
+        frame = pd.DataFrame(values, columns=AXES)
+        frame.insert(0, "seconds_elapsed", np.arange(len(frame)) / 100)
+        for method in METHODS:
+            result = process_frame(frame, method, self.config)
+            np.testing.assert_allclose(result[AXES], values, atol=1e-10)
+            np.testing.assert_allclose(result.accel_magnitude, np.sqrt(14), atol=1e-10)
+            self.assertTrue(result.edge_affected.iloc[0])
+            self.assertFalse(result.edge_affected.iloc[500])
+
+    def test_lowpass_retains_motion_and_attenuates_high_frequency(self):
+        time = np.arange(2000) / 100
+        low, high = np.sin(2 * np.pi * 2 * time), np.sin(2 * np.pi * 30 * time)
+        result = smooth((low + high)[:, None], "butterworth", self.config)[:, 0]
+        interior = slice(100, -100)
+        low_amplitude = 2 * np.mean(result[interior] * low[interior])
+        high_amplitude = 2 * np.mean(result[interior] * high[interior])
+        self.assertGreater(low_amplitude, 0.98)
+        self.assertLess(abs(high_amplitude), 0.01)
+
+    def test_selected_acceleration_cutoff_is_independent_of_gyro(self):
+        time = np.arange(2000) / 100
+        values = np.tile(np.sin(2 * np.pi * 8 * time)[:, None], (1, 6))
+        frame = pd.DataFrame(values, columns=AXES)
+        frame.insert(0, "seconds_elapsed", time)
+        result = process_frame(frame, "butterworth", self.config)
+        interior = slice(100, -100)
+        # Default 5 Hz acceleration filter strongly suppresses 8 Hz; the
+        # separate 10 Hz gyro candidate retains most of that component.
+        self.assertLess(np.std(result.accel_x.iloc[interior]), .05)
+        self.assertGreater(np.std(result.gyro_x.iloc[interior]), .6)
+
+    def test_downsampling_suppresses_aliasing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            time = np.arange(4000) / 200
+            path = Path(folder) / "sensor.csv"
+            self.write_sensor(path, time)
+            frame = pd.read_csv(path)
+            frame[["x", "y", "z"]] = np.sin(2 * np.pi * 80 * time)[:, None] * np.ones((1, 3))
+            frame.to_csv(path, index=False)
+            streams = {name: load_sensor(path) for name in ("accel", "gyro")}
+            output, qa = synchronize(streams, self.config)
+            self.assertTrue(qa["accel"]["anti_alias_applied"])
+            self.assertLess(np.sqrt(np.mean(output.accel_x.iloc[100:-100] ** 2)), 0.01)
+
+
+if __name__ == "__main__":
+    unittest.main()
