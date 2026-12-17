@@ -17,13 +17,11 @@ All processing uses **accelerometer magnitude and gyroscope magnitude only**.
 Compute `sqrt(x² + y² + z²)` at each original sample, then align/resample and filter
 those two scalar signals. Segmentation, features, classification, and counting
 must use those magnitude channels; timestamps and edge flags are metadata.
-A class-specific `find_peaks` counting baseline is implemented. Run
-`.venv/bin/python scripts/count_shots.py` for independent accel/gyro counts per
-collection session; see [counting](docs/counting.md) for settings and usage.
-Layups, free throws, and three-pointers have separate routines with literal
-parameters. The report currently routes using filename hints or a manual type;
-later the classifier's predicted type will select the routine. Unlabeled sessions
-require an explicit type and otherwise show `N/A` counts.
+A single `find_peaks` counting routine is used for every shot type (detection
+first, classification later). Run `.venv/bin/python scripts/count_shots.py` for
+independent accel/gyro counts, `scripts/compare_counts.py` for old vs. new
+settings, and `scripts/plot_recordings.py` for per-recording plots in `plots/`.
+See [counting](docs/counting.md) for the settings and how they were chosen.
 No classifier has been trained, and counting accuracy has not yet been evaluated.
 
 ## Prepared data

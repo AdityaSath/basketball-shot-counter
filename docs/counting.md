@@ -3,121 +3,107 @@
 From the repository directory:
 
 ```sh
-.venv/bin/python scripts/count_shots.py
+.venv/bin/python scripts/count_shots.py          # counts per recording
+.venv/bin/python scripts/compare_counts.py       # old per-type settings vs. new shared settings
+.venv/bin/python scripts/plot_recordings.py      # one PNG per recording in plots/
 ```
 
-The script reads the existing `data/smoothed/*.csv` files and prints one row per
-collection session, including shot type, type source, duration, `accel_count`, and
-`gyro_count`. The two sensors are counted independently using the routine for the
-supplied shot type. It does not write output files or copy data.
+`count_shots.py` reads `data/smoothed/*.csv` and prints `accel_count` and
+`gyro_count` for every recording, including unlabeled ones. It writes nothing.
 
-For the current collection-session report, `data/raw/inventory.csv` provides
-`class_hint` values inferred from filenames. These are development hints, not
-classifier predictions. An explicit `--shot-type` overrides the hints. The two
-unlabeled sessions show `N/A` counts until a type is supplied; there is no silent
-fallback to another class's detector.
+## One routine for every shot type
 
-Only `accel_magnitude` and `gyro_magnitude` enter peak detection. Distance is
-an integer literal written directly in `find_peaks`.
-There is no automatic distance or threshold calculation. Leading/trailing edge
-regions are cropped unless `--include-edges` is specified. Timestamps validate
-the expected 100 Hz grid and identify peak times.
+Detection only answers "is this a shot?". The shot type (layup, free throw,
+three-pointer) is the classifier's job afterwards, so detection cannot depend
+on it. This is also what a real-time pipeline needs: find the shot, then classify.
+All settings are literal values in `find_shot_peaks()` in
+`src/basketball_shots/counting.py`:
 
-## Initial settings
-
-| Shot type | Sensor | Height | Distance (samples) | Prominence |
+| Sensor | Height | Distance (samples) | Prominence | Width (samples) |
 | --- | --- | --- | --- | --- |
-| Layup | Accel | 5 | 200 | 5 |
-| Layup | Gyro | 3 | 200 | 1.5 |
-| Free throw | Accel | 8 | 300 | 6 |
-| Free throw | Gyro | 3 | 300 | 2 |
-| Three-pointer | Accel | 10 | 350 | 8 |
-| Three-pointer | Gyro | 4 | 350 | 2.5 |
+| Accel | 12 | 200 (2.0 s) | 10 | 10 (0.1 s) |
+| Gyro | 5 | 200 (2.0 s) | 5 | none |
 
-Height is the minimum magnitude at a peak. Prominence describes how much a peak
-stands above its surrounding baseline. Distance prevents counting several nearby
-maxima as separate attempts. Magnitude thresholds use the sensor's unchanged
-export units; accel and gyro thresholds are separate and not interchangeable.
-At 100 Hz, distances of 200/300/350 samples represent 2/3/3.5 seconds. These are
-initial hand-chosen candidates: allow closer layup attempts, and demand stronger,
-more separated peaks for set shots. They have not been optimized or validated.
-All three routines use SciPy's same `find_peaks` algorithm with different literal
-parameters. Edit the calls directly in `src/basketball_shots/counting.py`:
+- **Height:** minimum spike size. Accel 12 sits just below the weakest real layup (~12.8).
+- **Distance:** minimum gap between two shots. 2 s, because consecutive layups
+  were as close as ~2.2 s. It also merges dribbles/gather steps into the shot
+  that follows, keeping the tallest spike.
+- **Prominence:** how far the spike stands above its surroundings.
+- **Width:** half-height width. Every accel shot spike measured 14-26 samples
+  wide, so width 10 rejects narrow blips with margin. Gyro gets no width rule:
+  some players' gyro shot spikes are only ~10 samples wide, and width >= 12
+  removed real shots (e.g. Jayant's free throws dropped to 0).
 
-```python
-# Inside find_layup_peaks(), accelerometer branch:
-find_peaks(values, height=5, distance=200, prominence=5)
-# Inside find_free_throw_peaks(), accelerometer branch:
-find_peaks(values, height=8, distance=300, prominence=6)
-# Inside find_three_pointer_peaks(), accelerometer branch:
-find_peaks(values, height=10, distance=350, prominence=8)
-```
+## Gyro-duration check (main count)
 
-There is no settings object or parameter calculation. The call path is
-`scripts/count_shots.py: main()` → `count_recording()` → `detect_peaks()` →
-the selected `find_*_peaks()` routine → `scipy.signal.find_peaks()`.
+`count_recording()` also returns `shots`: accel peaks kept only if the gyro
+magnitude stays above 3 for at least 0.3 s within +-1 s of the peak
+(`confirm_shots()`; constants at the top of `counting.py`). Shooting rotates
+the arm for a sustained stretch; dribbles, gathers and flicks are brief.
 
-These are class-specific initial heuristics, not fitted or validated optimal settings.
-Each accepted peak is one estimated shot; dribbling/retrieval and multiple peaks
-within a shot can cause errors, and the distance setting can suppress closely
-spaced true shots. Within each type, every session uses the same parameters;
-there is no tuning to a filename's expected shot count.
-Compare predictions with independently verified event annotations before claiming
-counting accuracy or tuning settings. Reserve held-out recordings for evaluation.
+| Measured around each accel peak | Gyro active time (> 3) |
+| --- | --- |
+| 105 real-looking shots | 0.36-1.30 s (median 0.87 s) |
+| Jayant free-throw bump at ~8 s | 0.15 s |
 
-For a different input directory:
+A plain "is there any gyro spike within 0.5 s?" rule was tried first and changed
+nothing: every accel peak, including the false bump, had one. Caveat: the 0.3 s
+cutoff is based on a single known false positive; dribble-only recordings are
+needed to confirm it generalizes.
 
-```sh
-.venv/bin/python scripts/count_shots.py --input-dir data/smoothed
-```
+## How the values were chosen
 
-For one session with individual peak timestamps:
+A grid sweep over height, prominence, distance (150-225), width (none, 6-14)
+and wlen (none, 100-300) - 1920 combinations per sensor - on the 10
+filename-labeled recordings. Each combination was scored against the reported
+~10 shots per recording and against a visual read of the plots (Aditya layups
+12, Aditya threes 12, Jayant threes 11). These references are **not verified
+ground truth**.
 
-```sh
-.venv/bin/python scripts/count_shots.py \
-  --recording aditya_free_throws_10_-2026-12-11_21-41-43 \
-  --show-peaks
-```
+- Accel: 234 combinations tie for best, so it is not sensitive to fine tuning.
+  Width and wlen made no difference on this data.
+- Gyro: the single best combination used width 10, right next to the width-12
+  cliff, so the slightly worse but more robust no-width setting was kept.
+- Distances below 200 double-count shots; above 200 drop real layups.
 
-To manually supply a type, including for an unlabeled session:
+## Results (before = old per-type settings routed by filename)
 
-```sh
-.venv/bin/python scripts/count_shots.py \
-  --recording 2026-12-11_22-01-36 --shot-type layup
-```
+| Recording | Accel before | Accel after | Gyro before | Gyro after | Confirmed shots |
+| --- | --- | --- | --- | --- | --- |
+| Aditya layups | 12 | 12 | 13 | 11 | 12 |
+| Aditya free throws | 10 | 10 | 10 | 10 | 10 |
+| Aditya layups p2 | 10 | 10 | 10 | 10 | 10 |
+| Aditya threes | 12 | 12 | 12 | 13 | 12 |
+| Jayant threes | 11 | 11 | 11 | 12 | 11 |
+| Jayant free throws | 10 | 11 | 11 | 10 | 10 |
+| Jayant layups | 10 | 10 | 10 | 10 | 10 |
+| Neal threes | 10 | 10 | 10 | 10 | 10 |
+| Neal free throws | 10 | 10 | 10 | 11 | 10 |
+| Neal layups | 10 | 10 | 11 | 11 | 10 |
+| Unlabeled 22-01-36 | N/A | 11 | N/A | 11 | 11 |
+| Unlabeled 22-03-18 | N/A | 10 | N/A | 10 | 10 |
 
-This command explicitly assumes layup; it does not establish that recording's
-true label. Use `--label-file /path/to/labels.csv` for another
-`recording_id,class_hint` lookup file without changing any sensor CSVs.
+The accel-only extra in Jayant's free throws (a 16-high bump at ~8 s) is
+removed by the gyro-duration check. The remaining differences from 10 (Aditya
+layups/threes 12, Jayant threes 11) look like real, clean shot spikes in the
+plots; confirm the true counts before treating them as errors.
 
-`--recording` may be repeated. `--show-peaks` prints accepted timestamps alongside
-the count table for inspecting which motion events were counted.
+## Limits
 
-Reusable detection is in `src/basketball_shots/counting.py`:
-`count_recording(path, shot_type)` returns separate accel/gyro readings with sample indices,
-timestamps, heights, prominences, and counts. Those indices can later anchor shot
-windows for classification using the same magnitude channels.
+These are hand-checked heuristics, not validated settings. Record true shot
+counts (or annotate shot times) before claiming accuracy, and keep a held-out
+player for final evaluation.
 
-When classification is implemented, pass its predicted label (`layup`,
-`free_throw`, or `three_pointer`) as `shot_type`. The core counting API never
-reads labels from filenames. For an in-memory classified activity segment:
-
-```python
-accel_reading = detect_peaks(segment, "accel_magnitude", predicted_shot_type)
-gyro_reading = detect_peaks(segment, "gyro_magnitude", predicted_shot_type)
-```
-
-Count nonoverlapping activity segments or deduplicate timestamps across overlapping
-windows. A true-label-routed count evaluates counting conditional on a supplied
-class; end-to-end evaluation must use classifier predictions and include their
-errors. Parameter tuning still belongs only on development data.
-
-Tests cover known synthetic event counts, independent sensor results, minimum
-spacing, edge rejection, background suppression, class-specific dispatch, unknown
-class rejection, and invalid inputs:
+## Usage notes
 
 ```sh
-PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python scripts/count_shots.py --recording neal_3-2026-12-11_21-53-05 --show-peaks
 ```
 
-The implementation uses [SciPy find_peaks](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.find_peaks.html).
+`--recording` may be repeated; `--include-edges` counts the flagged edge samples.
+`count_recording(path)` and `detect_peaks(frame, column)` return sample indices,
+timestamps, heights and prominences, which can anchor classifier windows.
+
+Tests: `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v`
+
+Uses [SciPy find_peaks](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.find_peaks.html).
