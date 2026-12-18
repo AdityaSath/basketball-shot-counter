@@ -1,0 +1,13 @@
+recording_id,player,shot_type,detected_count,true_count,error,absolute_error
+2026-12-11_22-01-36,aditya,free_throw,11,10,1,1
+2026-12-11_22-03-18,aditya,three_pointer,10,10,0,0
+Aditya_Layups_10-2026-12-11_21-40-21,aditya,layup,11,10,1,1
+aditya_free_throws_10_-2026-12-11_21-41-43,aditya,free_throw,10,10,0,0
+aditya_layup_p2-2026-12-11_21-55-30,aditya,layup,10,10,0,0
+aditys_3_10_-2026-12-11_21-43-38,aditya,three_pointer,12,10,2,2
+jayant_3-2026-12-11_21-48-57,jayant,three_pointer,11,10,1,1
+jayant_free-2026-12-11_21-47-49,jayant,free_throw,10,10,0,0
+jayant_layup-2026-12-11_21-47-03,jayant,layup,10,10,0,0
+neal_3-2026-12-11_21-53-05,neal,three_pointer,10,10,0,0
+neal_free-2026-12-11_21-52-02,neal,free_throw,10,10,0,0
+neal_layup-2026-12-11_21-51-07,neal,layup,10,10,0,0

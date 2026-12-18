@@ -47,13 +47,13 @@ No sample weighting (decided by team).
 | --- | --- |
 | Window anchor | Each shot from `count_recording(path)["shots"]` (accel peak + gyro ≥ 0.4 s + arm ≥ 60°) |
 | Window | −1.5 s to +1.0 s around the peak = 250 samples at 100 Hz |
-| Overlap | None (shots are ≥ 2 s apart; windows may touch but are separate examples) |
+| Overlap | One window per detected peak. Four neighboring window pairs share 0.15–0.50 s of samples because the minimum peak separation is 2 s and windows are 2.5 s long. |
 | Edges | Windows that would extend past the recording are edge-padded (repeat end value) and flagged |
 | Signals kept | `accel_magnitude`, `gyro_magnitude`, `arm_angle_deg` |
 | Not used | Raw x/y/z axes (they encode how each person strapped the phone → player fingerprint) |
 | Label | `shot_type` of the recording |
 | Group | `participant` (player) |
-| Known label noise | The 5 extra detections (Aditya threes, Aditya layups, Jayant threes, 17:01) keep their recording's label and are flagged `extra_candidate` = unknown which ones |
+| Known label noise | The 5 extra detections (Aditya threes, Aditya layups, Jayant threes, 17:01) keep their recording's label. `recording_detected_count` flags the affected recordings because the individual extra detections are unknown. |
 
 **Outputs**
 
@@ -104,6 +104,7 @@ Naming: `<signal>_<feature>`, signal ∈ `accel`, `gyro`, `arm`.
 - **Validation score** = GridSearchCV `best_score_` (used only to pick hyperparameters).
 - **Test score** = outer fold, never seen during tuning. **This is the number to report.**
 - Aggregation: mean ± std over outer folds; confusion matrix pooled over all outer test predictions.
+- Scheme A keeps recordings and overlapping windows together by player. Scheme B randomly splits windows, so windows from the same recording (including overlapping pairs) can enter different folds. Use A as the primary generalization estimate and B as a within-dataset comparison.
 - Scaling and any feature selection live **inside** the `Pipeline`, fit on training folds only.
 - GridSearchCV `scoring="f1_macro"`, `refit=True`; also record accuracy, macro precision, macro recall.
 
@@ -168,7 +169,7 @@ Every model pipeline starts with `SelectKBest(score_func=f_classif, k=...)`, and
 
 ## 8. Stage 5: Which sensors work best (rubric item)
 
-Best model from stage 4 (expected: random forest), nested CV under A and B, on feature subsets:
+Random forest (approved on December 17), nested CV under A and B, on feature subsets:
 
 `accel only` · `gyro only` · `arm only` · `accel + gyro` · `accel + arm` · `gyro + arm` · `all`
 (cross-signal features only in subsets containing both signals; `SelectKBest` stays in
@@ -178,6 +179,13 @@ the pipeline, with `k` capped at the subset size)
 | --- | --- | --- |
 | Test accuracy / F1 per subset (A and B) | `ml/results/03_sensors/sensor_comparison.csv` | CSV |
 | Bar chart | `ml/results/03_sensors/sensor_comparison.png` | PNG |
+| Scores and selected parameters per outer fold | `ml/results/03_sensors/per_fold.csv` | CSV |
+| Outer-test predictions by subset | `ml/results/03_sensors/test_predictions.csv` | CSV |
+
+Every subset classifies the same 125 windows detected using the final three-signal
+counter. The comparison measures the classification contribution of each signal.
+The complete RF grid is retained. `all` represents the capped feature count when
+a numerical `k` equals or exceeds the number of available features.
 
 ---
 
@@ -220,6 +228,8 @@ The notebook imports the `ml/` modules; heavy work stays in `.py` files.
 | `ml/run_decision_tree.py` | Stage 3 |
 | `ml/run_models.py` | Stage 4 |
 | `ml/run_sensors.py` | Stage 5 |
+| `ml/export_counting.py` | Stage 5 counting export |
+| `ml/predict_recording.py` | Stage 5 raw-recording demonstration using a held-out-player model |
 | `ml/run_all.py` | Runs stages 1–5 + counting export in order |
 | `ml/shot_classification.ipynb` | Main deliverable |
 | `ml/tests/test_segment_windows.py`, `ml/tests/test_features.py`, `ml/tests/test_cv.py` | Window bounds/labels, feature names/finite values, no player in both train and test for A |

@@ -61,8 +61,10 @@ at sample 150. Window ids are `<recording_id>__<shot number>`, numbered in time 
   differs most between shot types, so more time is kept before the peak than after.
   One second after the peak covers the follow-through and the arm coming down. Shots are
   at least about 2 s apart, so a 2.5 s window holds one shot.
-- **No overlap / one window per shot.** Each shot is one example. Windows of
-  neighboring shots may touch but are never duplicated, so no shot is counted twice.
+- **One window per shot.** Four neighboring window pairs share 0.15–0.50 s of
+  samples because the 2 s minimum peak separation is shorter than the 2.5 s
+  window. Verified at Stage 5 from `windows.csv`. Grouped CV keeps these pairs
+  together, while stratified CV may split their shared samples between folds.
 - **Signals: accel magnitude, gyro magnitude, arm angle.** Magnitudes and the arm
   angle do not depend on how the phone was rotated in the armband. **Raw x/y/z axes are
   not used**: they mostly encode how each person strapped the phone, so a model could
@@ -810,16 +812,136 @@ from `test_predictions.csv`):
 
 ### Team decision
 
-**Partly decided** by the team on 2026-12-17: (2) duplicate features are **kept**; the
-fact that SelectKBest keeps identical columns together is stated as a limitation.
-(3) KNN's Aditya fold (validation 0.92 → test 0.35) **will be used** in the notebook and
-slides as the example of why the new-player test matters. (1) Stage 5 model: still
-open. Original points for the team:
-1. Stage 5 model: **random forest** (best under A, smallest A–B gap, close to the best
-   under B)? KNN is the best under B but the worst for a new player.
-2. Duplicate features: keep as is and state that SelectKBest keeps identical columns
-   together (current), or drop exact duplicates (`accel_release_max`,
-   `accel_peak_height` = `accel_max`) before Stage 5? Dropping would change Stage 2/3
-   outputs, so it is not done here.
-3. Report KNN's Aditya fold (validation 0.92 → test 0.35) in the notebook as the clearest
+**Approved** by the team on 2026-12-17. The decisions for Stage 5 are:
+1. Stage 5 model: **random forest**, approved by the team member on 2026-12-17.
+   It has the best Stage 4 score under A and a smaller A–B gap than the other
+   models. KNN has the highest score under B.
+2. Duplicate features: retain identical columns and report that SelectKBest keeps
+   them together, as agreed by the team.
+3. Report KNN's Aditya fold (validation macro F1 0.92 → test macro F1 0.35) in the notebook as the clearest
    example of why the "new player" test matters.
+
+---
+
+## Stage 5: Sensor comparison, counting results and raw-recording inference
+
+### Goal
+
+Measure how much each signal contributes to shot-type classification, export the
+final shot counts, and provide a command that takes a raw recording through detection
+and classification with a held-out-player model.
+
+### What was built and how to run
+
+| File | Purpose |
+| --- | --- |
+| `ml/run_sensors.py` | Random forest nested CV for all seven signal subsets under both schemes |
+| `ml/export_counting.py` | Final counter results compared with 10 attempts per recording |
+| `ml/predict_recording.py` | Refit the selected forest for a held-out player and predict each event from raw sensor CSVs |
+| `ml/run_all.py` | Rebuild the filtered data and run segmentation, features, tree exploration, model comparison, sensor comparison and counting export in order |
+| `ml/tests/test_sensors.py` | Five tests covering signal selection, cross-signal features, feature-grid caps and prediction from raw data |
+
+From the repository root with Python 3.11 and the dependencies in `requirements.txt`:
+
+```sh
+source .venv-ml/bin/activate
+python ml/run_sensors.py --jobs 8
+python ml/export_counting.py
+python ml/predict_recording.py data/raw/neal_3-2026-12-11_21-53-05 --held-out-player neal --subset accel
+python ml/run_all.py  # rebuild all experiment outputs
+python -m unittest discover -s ml/tests
+PYTHONPATH=src python -m unittest discover -s tests
+```
+
+Outputs in `ml/results/03_sensors/`: `sensor_comparison.csv` (all mean and standard
+deviation metrics), `sensor_comparison.png` (comparison chart), `per_fold.csv`
+(56 outer-fold scores and selected hyperparameters), and `test_predictions.csv`
+(125 windows with predictions from every subset and scheme). Counting results are in
+`ml/results/04_counting/counting_results.csv`.
+
+### Decisions and why
+
+- Use the Random Forest and full Stage 4 parameter grid. Each combination uses the
+  same nested splits and scoring rule; feature selection is fit within each training
+  fold. For a subset with fewer than 40 features, `all` is equivalent to the capped
+  `k=40`, so the duplicate candidate is removed.
+- Cross-signal features are available only when every signal they require is present.
+  All subsets classify the same detected windows. The detector uses accelerometer,
+  gyroscope and arm angle throughout this experiment.
+- For the raw-recording demonstration, refit the forest on the two training players
+  using the parameters chosen by inner CV for that outer fold. Raw sensor data is
+  filtered in memory and passed through the existing counter, window and feature code.
+  The recording's shot-type label is never an input to detection or prediction.
+- Use Python 3.11.5 with the pinned sklearn 1.5.1 version used for Stage 4. The previous
+  Python 3.14 environment could not install that version. The separate `.venv-ml`
+  environment is ignored by Git. Rebuilding the 12 smoothed files restored gravity-derived
+  arm angles; the regenerated windows and features matched the saved Stage 1 and 2 data.
+
+### Results
+
+Mean ± standard deviation across outer test folds, A (three held-out-player folds)
+and B (five stratified window folds). All scores use the recording labels.
+
+| Signal subset | Features | A accuracy | A macro F1 | B accuracy | B macro F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Accel | 35 | **0.814 ± 0.102** | **0.802 ± 0.108** | **0.928 ± 0.030** | **0.927 ± 0.033** |
+| Gyro | 34 | 0.517 ± 0.062 | 0.464 ± 0.069 | 0.832 ± 0.082 | 0.833 ± 0.079 |
+| Arm angle | 35 | 0.403 ± 0.014 | 0.302 ± 0.025 | 0.904 ± 0.048 | 0.903 ± 0.049 |
+| Accel + gyro | 72 | 0.792 ± 0.086 | 0.776 ± 0.090 | **0.928 ± 0.064** | 0.925 ± 0.071 |
+| Accel + arm | 71 | 0.793 ± 0.108 | 0.776 ± 0.117 | 0.920 ± 0.036 | 0.916 ± 0.041 |
+| Gyro + arm | 69 | 0.529 ± 0.098 | 0.468 ± 0.101 | 0.896 ± 0.054 | 0.896 ± 0.054 |
+| All | 108 | 0.792 ± 0.086 | 0.780 ± 0.090 | 0.920 ± 0.062 | 0.916 ± 0.069 |
+
+Accel has the highest mean test macro F1 under both schemes and the highest mean held-out
+player accuracy. Its macro precision / recall are 0.832 / 0.813 under A and 0.938 / 0.928
+under B. Accel-only per-player accuracies are 67.2% (Aditya), 90.3% (Jayant), and 86.7%
+(Neal). The difference from all signals is small relative to the variation across players.
+Arm angle by itself drops from 0.903 F1 under B to 0.302 under A, consistent with
+player-specific motion patterns. The all-signal results and every outer-test prediction
+match Stage 4's saved Random Forest results.
+
+| Counting metric | Value |
+| --- | ---: |
+| Recordings | 12 |
+| True attempts | 120 |
+| Detected attempts | 125 |
+| Total absolute error | 5 |
+| Mean absolute error per recording | 0.417 attempts |
+| Mean absolute percentage error | 4.17% |
+| Exact counts | 8 of 12 recordings |
+
+Four recordings overcount (three by one attempt and one by two). The counts are verified
+against the existing counter and the team's 10-attempt labels.
+
+**Raw-recording check.** All 12 raw recordings reproduced the corresponding 125
+held-out-player predictions for each of the accel-only and all-signal forests, including
+identical event counts. The accel-only model gets all 10 of Neal's three-pointers correct
+with Neal held out; with Aditya held out it detects all 10 shots in his first free-throw
+recording but classifies nine as layups. This is the player variation seen in Stage 4.
+The mean per-player accuracy in the table weights the three players equally; pooling the
+125 window predictions for accel gives 97/125 (77.6%).
+
+**Verification.** All 54 ML tests and 34 preprocessing/counter tests passed. All 56 outer
+fold metric rows were recomputed from the saved predictions, and the comparison chart was
+visually checked. The individual pipeline stages and saved outputs were checked; the
+full `run_all.py` sequence was not rerun as one command after Stage 5.
+
+### Problems found
+
+- Four adjacent window pairs overlap by 0.15–0.50 s. Three pairs straddle test folds
+  under scheme B. Scheme A keeps all windows from a player in the same fold. B estimates
+  performance when similar recording windows are available in training and may be optimistic.
+- The five extra detections inherit their recording's shot label, and there are no
+  timestamp-level annotations to identify those extras. The classification metrics
+  measure agreement with recording labels on detected windows.
+- The counter was tuned on these same recordings. Counting results therefore describe
+  this collection, and independent sessions are needed to estimate performance on new data.
+- Only three players are available. The subset ranking uses their outer-fold scores,
+  so a new independent evaluation is needed to confirm the selected subset's performance.
+
+### Team decision
+
+Stage 5 implementation and verification are complete. Recommend accelerometer magnitude
+for the Random Forest classifier because it has the highest average held-out-player F1
+and uses 35 features. Keep the established three-signal counting pipeline. Sensor ranking
+and Stage 6 are awaiting team review and approval.

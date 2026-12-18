@@ -11,8 +11,8 @@ fully, then follow **Step 1** (learn the codebase) before changing anything.
 - **Deadline:** Canvas "Final Project", **Fri Dec 18, 2026, 11:59 PM ET**. Submit one zip:
   Jupyter notebook + scripts, dataset(s), slide deck, optional report, team list. Share
   the slides with dganesan@umass.edu.
-- Last update of this handoff: 2026-12-17, at commit `8aed6b0` (plus the Stage 4
-  team-decision note in `ml/PROCESS.md`).
+- Last update of this handoff: 2026-12-17. Stages 1–4 are approved. Stage 5 is
+  implemented and verified on `counter-improvements`; Stage 6 awaits team approval.
 
 ---
 
@@ -42,25 +42,25 @@ Read these files in this order:
 | --- | --- | --- |
 | 1 | `README.md` | Project overview and data layout |
 | 2 | `ml/SPEC.md` | **The plan** for the ML pipeline (stages 1–6), file list, outputs, submission zip |
-| 3 | `ml/PROCESS.md` | **What was actually done**, stage by stage: decisions, results, problems, team decisions. Stages 1–4 are written |
+| 3 | `ml/PROCESS.md` | **What was actually done**, stage by stage: decisions, results, problems, team decisions. Stages 1–5 are written |
 | 4 | `docs/development-process.md` | Full history of the shot counter |
 | 5 | `docs/counting.md` | The final counter's rules and settings |
 | 6 | `src/basketball_shots/counting.py` | Counter code: `find_shot_peaks`, `confirm_shots`, `confirm_arm_raise`, `final_shots`, `count_recording` |
 | 7 | `ml/common.py` | Shared ML paths and constants, `load_windows()`, `load_features()`, CV builders (`outer_folds`, `inner_splits`, `make_outer_cv`, `make_inner_cv`), `plot_confusion_matrix()` |
 | 8 | `ml/segment_windows.py`, `ml/features.py`, `ml/run_decision_tree.py`, `ml/run_models.py` | Stages 1–4 |
 | 9 | `ml/tests/*.py`, `tests/*.py` | What is guaranteed |
-| 10 | `ml/results/02_models/summary.md` | Latest model results |
+| 10 | `ml/results/02_models/summary.md`, `ml/results/03_sensors/sensor_comparison.csv` | Model and sensor results |
 
 Then set up and check that everything runs:
 
 ```sh
 git checkout counter-improvements && git pull
-python3 -m venv .venv && source .venv/bin/activate
+python3.11 -m venv .venv-ml && source .venv-ml/bin/activate
 pip install -r requirements.txt            # scikit-learn 1.5.1 is pinned; code relies on it
 python3 scripts/process_data.py            # builds data/smoothed/ (gitignored, so you must run this)
 python3 ml/segment_windows.py              # Stage 1 -> ml/data/windows.csv/.npz
 python3 ml/features.py                     # Stage 2 -> ml/data/features.csv
-python3 -m unittest discover -s ml/tests   # expect 49 tests OK
+python3 -m unittest discover -s ml/tests   # expect 54 tests OK
 PYTHONPATH=src python3 -m unittest discover -s tests   # expect 34 tests OK
 ```
 
@@ -104,9 +104,13 @@ ml/
   features.py              Stage 2
   run_decision_tree.py     Stage 3
   run_models.py            Stage 4
-  tests/                   test_segment_windows (11), test_features (21), test_cv (8), test_models (9)
+  run_sensors.py           Stage 5, seven signal subsets under both CV schemes
+  export_counting.py       Stage 5, true vs. detected counts
+  predict_recording.py     raw recording -> held-out model -> shot predictions and counts
+  run_all.py               rebuild preprocessing and stages 1–5
+  tests/                   54 tests, including signal subsets and raw prediction
   data/                    windows.csv, windows.npz, features.csv, feature_list.md
-  results/00_data/  01_decision_tree/  02_models/
+  results/00_data/  01_decision_tree/  02_models/  03_sensors/  04_counting/
 ```
 
 ---
@@ -176,7 +180,9 @@ filenames. The two recordings named only by date (`2026-12-11_22-01-36` = free t
 
 - One window per counted shot: **−1.5 s to +1.0 s** around the peak, which is 250 samples
   with the peak at index 150.
-- No overlap between windows.
+- One window per detected peak. Four pairs of adjacent windows share 0.15–0.50 s
+  of samples. Three pairs cross outer folds under stratified CV; grouping by
+  player keeps all four together. This was verified at Stage 5.
 - Signals kept: accel magnitude, gyro magnitude and arm angle.
   - Raw x/y/z axes are **not** used, because they mainly record how each player strapped
     the phone, which would let a model identify the player.
@@ -227,7 +233,7 @@ Other rules:
 - Aditya's softer free throws get called layups when he is the test player. The team
   decided to **report this as a limitation**, with no per-player normalisation.
 
-### 3.8 ML Stage 4: model comparison (approved apart from one open question)
+### 3.8 ML Stage 4: model comparison (approved)
 
 Nested GridSearchCV for decision tree, KNN and random forest under both schemes. Test
 accuracy:
@@ -248,8 +254,7 @@ accuracy:
    identical columns together.
 2. **The KNN/Aditya example** (0.92 on validation → 0.35 on test) goes in the notebook
    and the slides.
-3. **Stage 5 model: still open.** The recommendation is the **random forest**. Confirm
-   with the team member before starting Stage 5.
+3. **Stage 5 model: Random Forest, approved by the team member on December 17.**
 
 ---
 
@@ -263,47 +268,37 @@ The team works **stage by stage**:
    to run / Decisions and why / Results / Problems found / Team decision.
 5. **Wait for approval before starting the next stage.**
 
-### Stage 5: which sensors work best + counting export (spec sections 8, 9)
+### Stage 5: which sensors work best + counting export (implemented, review pending)
 
-**`ml/run_sensors.py`:**
-- Run the chosen model (expected: random forest, with the Stage 4 pipeline and grid)
-  under **both** CV schemes on these feature subsets:
-  - accel only
-  - gyro only
-  - arm only
-  - accel + gyro
-  - accel + arm
-  - gyro + arm
-  - all
-- Pick features by prefix (`accel_`, `gyro_`, `arm_`).
-- Include a cross-signal feature only when its subset has both of its signals:
-  - `corr_accel_gyro`, the lag feature and the ratio need accel + gyro
-  - `corr_accel_arm` needs accel + arm
-  - check the exact names in `ml/data/feature_list.md`
-- Keep `SelectKBest` in the pipeline and cap `k` at the subset size.
-- Reuse the helpers from `run_models.py` / `common.py` instead of copying them.
-- Outputs:
-  - `ml/results/03_sensors/sensor_comparison.csv`: test accuracy and F1, mean ± std, per subset and scheme
-  - `ml/results/03_sensors/sensor_comparison.png`: bar chart
+The seven signal subsets were evaluated using the approved Random Forest, the Stage 4
+nested CV splits and the same detected windows. Mean test accuracy and macro F1:
 
-**Counting export:**
-- Write `ml/results/04_counting/counting_results.csv`.
-- Columns: recording, player, shot type, detected count, true count (10), error.
-- Total error must be 5. Use `count_recording(...)["shots"]` from
-  `src/basketball_shots/counting.py`.
+| Subset | A accuracy | A F1 | B accuracy | B F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Accel | **0.814** | **0.802** | **0.928** | **0.927** |
+| Gyro | 0.517 | 0.464 | 0.832 | 0.833 |
+| Arm angle | 0.403 | 0.302 | 0.904 | 0.903 |
+| Accel + gyro | 0.792 | 0.776 | **0.928** | 0.925 |
+| Accel + arm | 0.793 | 0.776 | 0.920 | 0.916 |
+| Gyro + arm | 0.529 | 0.468 | 0.896 | 0.896 |
+| All | 0.792 | 0.780 | 0.920 | 0.916 |
 
-**`ml/run_all.py`:** runs, in order:
-1. `segment_windows`
-2. `features`
-3. `run_decision_tree`
-4. `run_models`
-5. `run_sensors`
-6. the counting export
+- `ml/results/03_sensors/` contains the summary CSV, chart, all 56 outer-fold rows
+  with tuned parameters, and predictions for all seven subsets under both schemes.
+  Accel magnitude alone (35 features) leads both macro-F1 rankings. Recommend it for
+  classification, subject to team review. The detector uses all three signals.
+- `ml/results/04_counting/counting_results.csv`: 125 detected vs. 120 actual,
+  total absolute error 5, MAE 0.417 shots/recording, MAPE 4.17%, exact counts 8/12.
+- `ml/predict_recording.py` uses the original detector and a held-out-player forest.
+  Example: `python ml/predict_recording.py data/raw/neal_3-2026-12-11_21-53-05 --held-out-player neal --subset accel`.
+  All 12 raw recordings reproduced the saved grouped predictions for accel-only and
+  all-signal subsets. Neal's example yields ten three-pointers.
+- `ml/run_all.py` rebuilds preprocessing and stages 1–5 in order. Its stages and
+  outputs were checked individually; the full sequence was not rerun as one command.
+- All 54 ML tests and 34 counter/preprocessing tests passed. The detailed Stage 5
+  record, including limitations and setup, is in `ml/PROCESS.md`.
 
-**Also:**
-- Add tests for subset selection. A subset must never include a feature from a missing
-  sensor, and k must be capped.
-- Expected result: accel only ≈ all, and arm only is the weakest.
+**Review gate:** approve the Stage 5 ranking and conclusions before starting Stage 6.
 
 ### Stage 6: notebook + submission (spec sections 10–12)
 
@@ -327,6 +322,9 @@ The team works **stage by stage**:
      - the counter was tuned on the same data
      - players differ in shot strength (Aditya)
      - SelectKBest keeps duplicate features together
+     - four adjacent window pairs overlap; three cross stratified test folds
+     - five extra detections inherit their recording labels; sensor subset ranking
+       needs independent validation
 
 **Other files:**
 - `ml/README.md`: how to run everything, and what each output means.

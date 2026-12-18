@@ -15,8 +15,8 @@ from .io import SensorStream, load_recording, load_sensor
 from .orientation import ARM_ANGLE_COLUMN, arm_angle_deg
 
 
-# The only sensor inputs for segmentation, feature extraction, classification,
-# and counting. Time/edge flags are metadata and must not become model features.
+# The main sensor magnitudes. The gravity-derived arm angle is added separately
+# when available. Time/edge flags are used for alignment and detection.
 MAGNITUDE_COLUMNS = ("accel_magnitude", "gyro_magnitude")
 OUTPUT_COLUMNS = ("seconds_elapsed", *MAGNITUDE_COLUMNS, "edge_affected")
 
