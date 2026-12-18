@@ -810,7 +810,11 @@ from `test_predictions.csv`):
 
 ### Team decision
 
-**Pending review.** Points for the team:
+**Partly decided** by the team on 2026-12-17: (2) duplicate features are **kept**; the
+fact that SelectKBest keeps identical columns together is stated as a limitation.
+(3) KNN's Aditya fold (validation 0.92 → test 0.35) **will be used** in the notebook and
+slides as the example of why the new-player test matters. (1) Stage 5 model: still
+open. Original points for the team:
 1. Stage 5 model: **random forest** (best under A, smallest A–B gap, close to the best
    under B)? KNN is the best under B but the worst for a new player.
 2. Duplicate features: keep as is and state that SelectKBest keeps identical columns
