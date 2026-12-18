@@ -1,0 +1,13 @@
+scheme,value,train_mean,train_std,test_mean,test_std,fixed
+group,10,0.9909,0.0069,0.7805,0.0925,"k=40, max_depth=None, min_samples_leaf=1"
+group,25,0.9944,0.0079,0.7853,0.0858,"k=40, max_depth=None, min_samples_leaf=1"
+group,50,1.0000,0.0000,0.7787,0.0916,"k=40, max_depth=None, min_samples_leaf=1"
+group,100,1.0000,0.0000,0.7942,0.0911,"k=40, max_depth=None, min_samples_leaf=1"
+group,200,1.0000,0.0000,0.7963,0.0881,"k=40, max_depth=None, min_samples_leaf=1"
+group,500,1.0000,0.0000,0.7873,0.1008,"k=40, max_depth=None, min_samples_leaf=1"
+stratified,10,1.0000,0.0000,0.9341,0.0347,"k=all, max_depth=None, min_samples_leaf=1"
+stratified,25,1.0000,0.0000,0.9152,0.0700,"k=all, max_depth=None, min_samples_leaf=1"
+stratified,50,1.0000,0.0000,0.9230,0.0551,"k=all, max_depth=None, min_samples_leaf=1"
+stratified,100,1.0000,0.0000,0.9423,0.0361,"k=all, max_depth=None, min_samples_leaf=1"
+stratified,200,1.0000,0.0000,0.9423,0.0361,"k=all, max_depth=None, min_samples_leaf=1"
+stratified,500,1.0000,0.0000,0.9240,0.0446,"k=all, max_depth=None, min_samples_leaf=1"

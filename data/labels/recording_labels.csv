@@ -1,0 +1,13 @@
+recording_id,participant,shot_type,label_source
+2026-12-11_22-01-36,aditya,free_throw,team phone screenshot (17:01 local = 22:01 UTC; 58.1 s); participant confirmed by team
+2026-12-11_22-03-18,aditya,three_pointer,team phone screenshot (17:03 local = 22:03 UTC; 78 s); participant confirmed by team
+Aditya_Layups_10-2026-12-11_21-40-21,aditya,layup,filename
+aditya_free_throws_10_-2026-12-11_21-41-43,aditya,free_throw,filename
+aditya_layup_p2-2026-12-11_21-55-30,aditya,layup,filename
+aditys_3_10_-2026-12-11_21-43-38,aditya,three_pointer,filename
+jayant_3-2026-12-11_21-48-57,jayant,three_pointer,filename
+jayant_free-2026-12-11_21-47-49,jayant,free_throw,filename
+jayant_layup-2026-12-11_21-47-03,jayant,layup,filename
+neal_3-2026-12-11_21-53-05,neal,three_pointer,filename
+neal_free-2026-12-11_21-52-02,neal,free_throw,filename
+neal_layup-2026-12-11_21-51-07,neal,layup,filename

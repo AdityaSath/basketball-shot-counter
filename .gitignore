@@ -2,6 +2,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-ml/
 .ipynb_checkpoints/
 artifacts/
 data/smoothed/
+submission/

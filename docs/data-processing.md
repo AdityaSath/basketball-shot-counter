@@ -2,22 +2,26 @@
 
 The selected offline filters are **fourth-order Butterworth low-pass**, with a
 **5 Hz accelerometer cutoff** and **10 Hz gyroscope cutoff**.
-The only signal channels are **`accel_magnitude` and `gyro_magnitude`**.
+The main signal channels are **`accel_magnitude` and `gyro_magnitude`**.
 Magnitudes are calculated from the original axes before any resampling or
-smoothing. All later segmentation, classification features, and shot counting
-must use these channels. Time and the edge flag are metadata, not model features.
+smoothing. When `Gravity.csv` is present, an **`arm_angle_deg`** column is added:
+degrees between the current gravity direction and the recording's median direction,
+i.e. how far the upper arm is raised (see `src/basketball_shots/orientation.py`).
+Time and the edge flag are metadata, not model features.
+Median, moving-average and EMA smoothers are also available for comparison; see
+[detection experiments](detection-experiments.md).
 
 Run from the repository directory:
 
 ```sh
-.venv/bin/python scripts/process_data.py
+.venv-ml/bin/python scripts/process_data.py
 ```
 
 For another dataset or output directory:
 
 ```sh
-.venv/bin/python scripts/process_data.py --data-dir /path/to/data
-.venv/bin/python scripts/process_data.py --output-dir /path/to/smoothed
+.venv-ml/bin/python scripts/process_data.py --data-dir /path/to/data
+.venv-ml/bin/python scripts/process_data.py --output-dir /path/to/smoothed
 ```
 
 The command reads every recording under `data/raw/` and creates exactly one
@@ -70,22 +74,21 @@ comparison plots, and their plotting scripts have been removed.
    forward/backward filtering (`sosfiltfilt`). No median or moving-average stage
    is stacked on top.
 6. Flag the first and last 0.5 seconds with `edge_affected` for review, then save
-   only the two magnitude channels and timing metadata. Filtering a magnitude
+   the magnitude channels, derived arm angle (when available), and timing metadata. Filtering a magnitude
    differs from taking the magnitude of filtered axes; this pipeline uses the
    former throughout.
 
 Each smoothed CSV contains:
 
 ```text
-seconds_elapsed,accel_magnitude,gyro_magnitude,edge_affected
+seconds_elapsed,accel_magnitude,gyro_magnitude,edge_affected,arm_angle_deg
 ```
 
 `manifest.json` records the selected settings, package versions, source hashes,
 sample counts, timing statistics, stream trimming, and anti-alias decisions.
-Its `model_input_columns` lists only the two magnitude channels, matching
-`MAGNITUDE_COLUMNS` in `preprocessing.py`, the shared input contract for later
-feature extraction and counting. Raw axes, orientation, gravity, and timestamps
-must not be added as signal features.
+Its `model_input_columns` lists the two magnitude channels and `arm_angle_deg`
+when available. The manifest includes the source hash of `Gravity.csv` when the
+arm angle is derived. The classifier uses features derived from these three signals.
 The edge flag is a review convention, not a guarantee about transient duration.
 
 These are offline filters that use future samples. Order 4 describes the
@@ -97,12 +100,12 @@ Gravity, Orientation, and uncalibrated streams remain intact.
 ## Setup and verification
 
 The current virtual environment is already configured. To recreate it with a
-compatible Python version (the pinned environment was tested with Python 3.14.3):
+compatible Python version (the pinned ML environment was tested with Python 3.11.5):
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
+python3.11 -m venv .venv-ml
+.venv-ml/bin/python -m pip install -r requirements.txt
+PYTHONPATH=src .venv-ml/bin/python -m unittest discover -s tests -v
 ```
 
 Checks cover input validation, reversed axis order, asynchronous alignment,

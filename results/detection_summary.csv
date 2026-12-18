@@ -1,0 +1,11 @@
+variant,dev_error,dev_exactly_10,held_out_player_error,new_2_error,settings
+baseline (accel + gyro duration),5,7,5,1,fixed
+accel + arm angle,5,7,5,1,min_angle=60
+accel + gyro duration + arm angle,5,7,5,1,min_angle=60
+combined accel+gyro signal,8,6,16,1,"height=1.0, prominence=0.8"
+combined signal + arm angle,8,6,18,1,"height=1.0, prominence=0.8, min_angle=40"
+accel + DTW shape,6,6,7,1,max_dtw=0.2
+smoothing: butterworth,5,7,5,1,"height=12, prominence=8, width=0"
+smoothing: median,7,6,12,1,"height=10, prominence=10, width=0"
+smoothing: moving_avg,5,7,6,1,"height=10, prominence=12, width=5"
+smoothing: ema,5,7,6,1,"height=14, prominence=10, width=0"

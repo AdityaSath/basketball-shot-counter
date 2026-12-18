@@ -1,6 +1,7 @@
 """Read sensor axes, compute magnitudes, then synchronize and filter magnitudes.
 
 Selected offline pipeline: acceleration 5 Hz, gyro 10 Hz, order 4, at 100 Hz.
+When Gravity.csv exists, an arm_angle_deg column is added (see orientation.py).
 """
 
 from dataclasses import asdict, dataclass
@@ -8,13 +9,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy import signal
+from scipy import ndimage, signal
 
-from .io import SensorStream, load_recording
+from .io import SensorStream, load_recording, load_sensor
+from .orientation import ARM_ANGLE_COLUMN, arm_angle_deg
 
 
-# The only sensor inputs for segmentation, feature extraction, classification,
-# and counting. Time/edge flags are metadata and must not become model features.
+# The main sensor magnitudes. The gravity-derived arm angle is added separately
+# when available. Time/edge flags are used for alignment and detection.
 MAGNITUDE_COLUMNS = ("accel_magnitude", "gyro_magnitude")
 OUTPUT_COLUMNS = ("seconds_elapsed", *MAGNITUDE_COLUMNS, "edge_affected")
 
@@ -84,6 +86,35 @@ def butterworth_filter(values: np.ndarray, cutoff_hz: float,
     return signal.sosfiltfilt(sos, values, axis=0)
 
 
+# Alternative smoothers, compared against Butterworth in
+# scripts/experiment_detection.py. Window sizes are in samples at 100 Hz.
+
+def median_smooth(values: np.ndarray, window: int) -> np.ndarray:
+    """Running median: removes isolated spikes while keeping sharp edges."""
+    if window < 1 or window % 2 == 0:
+        raise ValueError("Median window must be a positive odd number of samples")
+    return ndimage.median_filter(np.asarray(values, dtype=float), size=window, mode="nearest")
+
+
+def moving_average(values: np.ndarray, window: int) -> np.ndarray:
+    """Centered running mean over window samples."""
+    if window < 1:
+        raise ValueError("Moving-average window must be at least one sample")
+    return ndimage.uniform_filter1d(np.asarray(values, dtype=float), size=window, mode="nearest")
+
+
+def ema_smooth(values: np.ndarray, alpha: float) -> np.ndarray:
+    """Exponential moving average; causal (uses only past samples), so it works live.
+
+    alpha in (0, 1]: higher follows the signal faster, lower smooths more.
+    """
+    if not 0 < alpha <= 1:
+        raise ValueError("EMA alpha must be in (0, 1]")
+    values = np.asarray(values, dtype=float)
+    smoothed, _ = signal.lfilter([alpha], [1, alpha - 1], values, zi=[(1 - alpha) * values[0]])
+    return smoothed
+
+
 def filter_frame(frame: pd.DataFrame, config: ProcessingConfig) -> pd.DataFrame:
     """Smooth only magnitudes and export only magnitudes plus timing metadata."""
     result = frame.loc[:, ["seconds_elapsed", *MAGNITUDE_COLUMNS]].copy()
@@ -108,4 +139,11 @@ def read_and_filter_recording(directory: Path, config: ProcessingConfig | None =
     config = config or ProcessingConfig()
     streams = load_recording(Path(directory), max_gap_s=config.max_gap_s)
     aligned, quality = synchronize(streams, config)
-    return filter_frame(aligned, config), quality
+    result = filter_frame(aligned, config)
+    gravity_path = Path(directory) / "Gravity.csv"
+    if gravity_path.is_file():
+        # Arm angle is an extra column after the standard outputs; magnitude-only
+        # readers select OUTPUT_COLUMNS by name and are unaffected.
+        gravity = load_sensor(gravity_path, max_gap_s=config.max_gap_s)
+        result[ARM_ANGLE_COLUMN] = arm_angle_deg(gravity, result.seconds_elapsed.to_numpy())
+    return result, quality
