@@ -13,15 +13,24 @@ The selected filters are **5 Hz low-pass Butterworth for acceleration** and
 **10 Hz low-pass Butterworth for gyroscope**, both fourth-order designs with
 offline forward/backward application. Raw and smoothed data are the only retained
 data sets; exploratory filter comparisons have been removed.
-All processing uses **accelerometer magnitude and gyroscope magnitude only**.
-Compute `sqrt(x² + y² + z²)` at each original sample, then align/resample and filter
-those two scalar signals. Segmentation, features, classification, and counting
-must use those magnitude channels; timestamps and edge flags are metadata.
+Signal processing uses **accelerometer magnitude and gyroscope magnitude**, plus
+**arm angle** from the gravity vector. Compute `sqrt(x² + y² + z²)` at each original
+sample, then align/resample and filter those two scalar signals. Arm angle
+(`arm_angle_deg`) is the angle between the current gravity direction and the
+recording's usual direction, i.e. how far the upper arm is raised; it does not
+depend on how the phone was strapped. Timestamps and edge flags are metadata.
 A single `find_peaks` counting routine is used for every shot type (detection
 first, classification later). Run `.venv/bin/python scripts/count_shots.py` for
 independent accel/gyro counts, `scripts/compare_counts.py` for old vs. new
 settings, and `scripts/plot_recordings.py` for per-recording plots in `plots/`.
-See [counting](docs/counting.md) for the settings and how they were chosen.
+See [counting](docs/counting.md) for the settings and how they were chosen, and
+[development process](docs/development-process.md) for the full history of what
+was tried, measured and decided.
+Arm-angle, combined-signal, DTW and smoothing experiments are in
+[detection experiments](docs/detection-experiments.md)
+(`scripts/experiment_detection.py`). Shot-type labels for all 12 recordings,
+including the two identified from the phone's recording list, are in
+`data/labels/recording_labels.csv`; plots are grouped by shot type.
 No classifier has been trained, and counting accuracy has not yet been evaluated.
 
 ## Prepared data

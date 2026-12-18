@@ -59,7 +59,9 @@ def process_data(data_dir: Path, output_dir: Path | None = None) -> int:
                   "Individual axes are read only to compute raw magnitudes and are never smoothed or exported.",
                   "Offline processing uses future samples; gravity is not subtracted.",
                   "edge_affected flags the first/last 0.5 seconds for review.",
-                  "Unlabeled recordings are processed without inferring shot types."],
+                  "Unlabeled recordings are processed without inferring shot types.",
+                  "arm_angle_deg: degrees between gravity direction and the recording's median "
+                  "direction (upper-arm raise), from Gravity.csv; not smoothed further."],
         "recordings": {},
     }
     output_dir.mkdir(parents=True, exist_ok=True)

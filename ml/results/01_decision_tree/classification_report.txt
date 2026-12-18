@@ -1,0 +1,40 @@
+Stage 3: unlimited DecisionTreeClassifier(random_state=42), all 108 features, no feature selection.
+No hyperparameters are tuned in this stage, so there is no validation set: each outer fold has only a training and a test part.
+
+==============================================================================
+A. GroupKFold by player (new player): pooled outer test predictions (n=125)
+==============================================================================
+               precision    recall  f1-score   support
+
+        layup      0.717     0.927     0.809        41
+   free_throw      0.719     0.561     0.630        41
+three_pointer      0.925     0.860     0.892        43
+
+     accuracy                          0.784       125
+    macro avg      0.787     0.783     0.777       125
+ weighted avg      0.789     0.784     0.779       125
+
+Test accuracy per player (pooled test predictions):
+  aditya   n= 64  accuracy 0.719
+  jayant   n= 31  accuracy 0.903
+  neal     n= 30  accuracy 0.800
+
+==============================================================================
+B. StratifiedKFold (player already seen): pooled outer test predictions (n=125)
+==============================================================================
+               precision    recall  f1-score   support
+
+        layup      0.927     0.927     0.927        41
+   free_throw      0.833     0.854     0.843        41
+three_pointer      0.929     0.907     0.918        43
+
+     accuracy                          0.896       125
+    macro avg      0.896     0.896     0.896       125
+ weighted avg      0.897     0.896     0.896       125
+
+Test accuracy per player (pooled test predictions):
+  aditya   n= 64  accuracy 0.938
+  jayant   n= 31  accuracy 0.935
+  neal     n= 30  accuracy 0.767
+
+Scheme A: each player's row above is that player's own held-out fold (trained on the other two players).

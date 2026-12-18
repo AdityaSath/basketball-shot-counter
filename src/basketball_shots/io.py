@@ -52,3 +52,18 @@ def load_recording(directory: Path, max_gap_s: float = 0.05) -> dict:
     return {name: load_sensor(Path(directory) / filename, max_gap_s)
             for name, filename in (("accel", "Accelerometer.csv"),
                                    ("gyro", "Gyroscope.csv"))}
+
+
+def load_labels(path: Path) -> pd.DataFrame:
+    """Recording labels (recording_id, participant, shot_type, label_source).
+
+    Blank participant means unknown. Labels are for organizing plots and
+    evaluation only; detection never reads them.
+    """
+    labels = pd.read_csv(path, dtype=str).fillna("")
+    required = {"recording_id", "participant", "shot_type"}
+    if not required <= set(labels.columns):
+        raise ValueError(f"{path}: needs columns {sorted(required)}")
+    if labels.recording_id.duplicated().any():
+        raise ValueError(f"{path}: duplicate recording_id")
+    return labels

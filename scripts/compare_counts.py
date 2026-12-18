@@ -1,7 +1,7 @@
 """Compare the old per-shot-type find_peaks settings with the new shared settings.
 
 "Before" re-creates the original three routines (layup / free throw / three),
-routed by filename hints. "After" is the current find_shot_peaks routine, which
+routed by data/labels/recording_labels.csv. "After" is the current find_shot_peaks routine, which
 needs no shot type. Reads data/smoothed; writes nothing.
 """
 
@@ -16,6 +16,7 @@ import pandas as pd
 from scipy.signal import find_peaks
 
 from basketball_shots.counting import count_recording
+from basketball_shots.io import load_labels
 
 OLD_SETTINGS = {  # (height, distance, prominence) from the earlier class-specific routines
     "layup": {"accel_magnitude": (5, 200, 5), "gyro_magnitude": (3, 200, 1.5)},
@@ -34,8 +35,8 @@ def old_count(path, shot_type, column):
 
 
 def main():
-    inventory = pd.read_csv(ROOT / "data" / "raw" / "inventory.csv").fillna("")
-    hints = dict(zip(inventory.recording_id, inventory.class_hint))
+    labels = load_labels(ROOT / "data" / "labels" / "recording_labels.csv")
+    hints = dict(zip(labels.recording_id, labels.shot_type))
     rows = []
     for path in sorted((ROOT / "data" / "smoothed").glob("*.csv")):
         hint = hints.get(path.stem, "")
@@ -44,7 +45,7 @@ def main():
         before_g = old_count(path, hint, "gyro_magnitude")
         rows.append({
             "session": path.stem.split("-2026")[0] or path.stem,
-            "type_hint": hint or "unlabeled",
+            "shot_type": hint or "unlabeled",
             "accel_before": "N/A" if before_a is None else before_a,
             "accel_after": new["accel"].count,
             "gyro_before": "N/A" if before_g is None else before_g,
@@ -53,7 +54,7 @@ def main():
         })
     table = pd.DataFrame(rows)
     print(table.to_string(index=False))
-    labeled = table[table.type_hint != "unlabeled"]
+    labeled = table[table.shot_type != "unlabeled"]
     for sensor in ("accel", "gyro"):
         before = np.abs(labeled[f"{sensor}_before"].astype(int) - 10).sum()
         after = np.abs(labeled[f"{sensor}_after"].astype(int) - 10).sum()

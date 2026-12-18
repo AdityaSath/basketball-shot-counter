@@ -34,11 +34,16 @@ All settings are literal values in `find_shot_peaks()` in
   some players' gyro shot spikes are only ~10 samples wide, and width >= 12
   removed real shots (e.g. Jayant's free throws dropped to 0).
 
-## Gyro-duration check (main count)
+## Main count: gyro-duration and arm-angle checks
 
-`count_recording()` also returns `shots`: accel peaks kept only if the gyro
-magnitude stays above 3 for at least 0.3 s within +-1 s of the peak
-(`confirm_shots()`; constants at the top of `counting.py`). Shooting rotates
+`count_recording()` returns `shots`: accel peaks kept only if (1) the gyro
+magnitude stays above 3 for at least **0.4 s** within +-1 s of the peak
+(`confirm_shots()`), and (2) the arm is raised at least **60 deg** above its usual
+position within +-0.2 s (`confirm_arm_raise()`, when `arm_angle_deg` is present).
+Both are applied by `final_shots()`; constants are at the top of `counting.py`.
+These values give the lowest error against the true 10 shots per recording; see
+[development process](development-process.md), section 8. The original 0.3 s gyro
+rule is described below for history. Shooting rotates
 the arm for a sustained stretch; dribbles, gathers and flicks are brief.
 
 | Measured around each accel peak | Gyro active time (> 3) |

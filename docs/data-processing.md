@@ -2,10 +2,14 @@
 
 The selected offline filters are **fourth-order Butterworth low-pass**, with a
 **5 Hz accelerometer cutoff** and **10 Hz gyroscope cutoff**.
-The only signal channels are **`accel_magnitude` and `gyro_magnitude`**.
+The main signal channels are **`accel_magnitude` and `gyro_magnitude`**.
 Magnitudes are calculated from the original axes before any resampling or
-smoothing. All later segmentation, classification features, and shot counting
-must use these channels. Time and the edge flag are metadata, not model features.
+smoothing. When `Gravity.csv` is present, an **`arm_angle_deg`** column is added:
+degrees between the current gravity direction and the recording's median direction,
+i.e. how far the upper arm is raised (see `src/basketball_shots/orientation.py`).
+Time and the edge flag are metadata, not model features.
+Median, moving-average and EMA smoothers are also available for comparison; see
+[detection experiments](detection-experiments.md).
 
 Run from the repository directory:
 

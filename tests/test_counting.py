@@ -108,3 +108,17 @@ class CountingTests(unittest.TestCase):
             result = count_recording(path)
         self.assertEqual(result["accel"].count, 2)
         np.testing.assert_allclose(result["shots"].times_s, [2.0])
+
+    def test_count_recording_applies_arm_check_when_arm_angle_present(self):
+        frame = self.make_frame()
+        for center in (200, 700):
+            add_bump(frame, "accel_magnitude", center, 25)
+            add_bump(frame, "gyro_magnitude", center, 9, sigma=30)
+        frame["arm_angle_deg"] = 10.0
+        frame.loc[180:220, "arm_angle_deg"] = 110.0  # arm raised only for the first spike
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "with_arm.csv"
+            frame.to_csv(path, index=False)
+            result = count_recording(path)
+        self.assertEqual(result["accel"].count, 2)
+        np.testing.assert_allclose(result["shots"].times_s, [2.0])

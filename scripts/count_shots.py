@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd
 
 from basketball_shots.counting import count_recording
+from basketball_shots.io import load_labels
 
 
 def main():
@@ -21,6 +22,8 @@ def main():
     parser.add_argument("--input-dir", type=Path, default=ROOT / "data" / "smoothed")
     parser.add_argument("--recording", action="append", help="Exact session stem; repeat to select sessions")
     parser.add_argument("--include-edges", action="store_true", help="Include samples flagged edge_affected")
+    parser.add_argument("--label-file", type=Path, default=ROOT / "data" / "labels" / "recording_labels.csv",
+                        help="Shot-type labels shown for reference only; detection never uses them")
     parser.add_argument("--show-peaks", action="store_true", help="Also print accepted peak times in seconds")
     args = parser.parse_args()
     files = sorted(args.input_dir.glob("*.csv"))
@@ -37,15 +40,20 @@ def main():
             readings.append(count_recording(path, include_edges=args.include_edges))
         except (ValueError, KeyError) as error:
             parser.error(f"{path.name}: {error}")
+    labels = {}
+    if args.label_file.is_file():
+        frame = load_labels(args.label_file)
+        labels = dict(zip(frame.recording_id, frame.shot_type))
     print("Single find_peaks routine for all shot types: find_shot_peaks")
     print(f"Flagged edge samples: {'included' if args.include_edges else 'excluded'}\n")
     table = pd.DataFrame([{
-        "session": result["session"], "duration_s": round(result["duration_s"], 2),
+        "session": result["session"], "shot_type": labels.get(result["session"]) or "unlabeled",
+        "duration_s": round(result["duration_s"], 2),
         "accel_count": result["accel"].count, "gyro_count": result["gyro"].count,
         "shot_count": result["shots"].count,
     } for result in readings])
     print(table.to_string(index=False))
-    print("\nshot_count = accel peaks confirmed by >= 0.3 s of gyro rotation (the main count).")
+    print("\nshot_count = accel peaks with >= 0.4 s of gyro rotation and the arm raised >= 60 deg (the main count).")
     print("Counts are peak-based shot estimates; true event counts have not been verified.")
     if args.show_peaks:
         for result in readings:
