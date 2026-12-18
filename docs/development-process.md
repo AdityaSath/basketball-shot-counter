@@ -262,9 +262,8 @@ True count: 10 in every recording.
    real dribbles. The current evidence against false spikes rests on one example.
 3. Find out what the extra motions were in Aditya threes, Aditya layups, Jayant
    threes and the 17:01 recording (warm-up shot? pump fake? retake?).
-4. Identify who recorded the two iPhone 18 Pro sessions.
-5. Build the shot-type classifier on windows around detected shots, using a held-out
-   player. Candidate features: peak accel, gyro at the shot, gyro duration, arm angle.
+4. Resolved: the two iPhone 18 Pro recordings belong to Aditya and have verified shot-type labels.
+5. Completed: the shot-type classifier is described in the classification section below.
 
 ## 12. Reproduce everything
 
@@ -285,3 +284,54 @@ PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 | `plots_experiments/<shot_type>/` | Recommended variant, with an arm-angle panel |
 | `plots_experiments/*.png` | Arm angle histogram, DTW template, smoothing comparison |
 | `results/` | Summary and per-recording counts for every variant |
+
+
+## 13. Classification
+
+The final ML pipeline is documented in [ml/PROCESS.md](../ml/PROCESS.md), with the
+[executed notebook](../ml/shot_classification.ipynb) presenting all experimental results.
+Stage 5 sensor comparisons were approved for inclusion in the final project on December 17.
+
+- **Segmentation:** 125 confirmed peaks yield windows of 250 samples (1.5 s before
+  and 1 s after the peak) from the three signals sampled at 100 Hz. The recording labels
+  give 41 layup, 41 free-throw and 43 three-pointer windows; the true count is 40 per class.
+- **Feature engineering:** 108 statistics, shape, phase, frequency, shot-specific and
+  cross-signal features. `SelectKBest(f_classif)` is fit inside training-fold pipelines;
+  `StandardScaler` is used for KNN. Identical acceleration maxima and related energy/RMS
+  measurements are retained and can be selected together.
+- **Evaluation:** grouped nested CV holds out an entire player in each of three outer
+  folds, with the other two players serving as the inner training/validation groups.
+  The second experiment uses five-fold stratified windows for both levels. Scores are
+  outer-fold means. Random Forest has the highest grouped macro F1 among the tuned
+  full-feature classifiers. KNN has the highest stratified score and the largest drop
+  on new players.
+
+| Model (108 features) | Held-out-player accuracy | Held-out-player macro F1 | Stratified accuracy | Stratified macro F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Decision tree | 75.8% | 0.739 | 91.2% | 0.908 |
+| KNN | 63.2% | 0.607 | 94.4% | 0.942 |
+| Random Forest | 79.2% | 0.780 | 92.0% | 0.916 |
+
+**Sensor comparison.** Acceleration alone (35 features) achieved the highest mean
+held-out-player accuracy (81.4%) and macro F1 (0.802). Stratified accuracy was 92.8%
+and macro F1 0.927. The other signals remain part of the established detection pipeline.
+Acceleration intensity is the most influential feature family. The differences between
+acceleration alone and all signals are small relative to variation over the three players.
+
+**Counting.** The final rule-based detector gives 125 attempts versus 120 actual,
+absolute error 5, MAE 0.417 attempts per session, MAPE 4.17% and exact counts in 8/12
+recordings. These are recording-level metrics because shot timestamps are unavailable.
+
+**Raw-recording inference.** The held-out-player prediction script refits the RF
+using inner-CV parameters from the relevant fold, then filters a raw recording,
+finds and confirms peaks, extracts the windows, and outputs timestamps, class
+predictions and counts. Decisions and performance are fully recorded in the process log.
+
+**Limitations.** The counter was tuned on these same sessions; the five extra
+windows inherit their recording's shot type. Three of four overlapping neighboring
+window pairs cross outer folds under stratified CV. Player-grouped evaluation keeps
+all same-player samples together. Only three players and one collection day limit
+new-player evaluation; the subset ranking needs an independent evaluation. Aditya's
+softer free throws account for a large proportion of the classification errors.
+
+Reproduce the ML stages and tests using the [ML guide](../ml/README.md).

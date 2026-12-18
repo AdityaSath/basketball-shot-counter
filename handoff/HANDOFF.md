@@ -11,8 +11,8 @@ fully, then follow **Step 1** (learn the codebase) before changing anything.
 - **Deadline:** Canvas "Final Project", **Fri Dec 18, 2026, 11:59 PM ET**. Submit one zip:
   Jupyter notebook + scripts, dataset(s), slide deck, optional report, team list. Share
   the slides with dganesan@umass.edu.
-- Last update of this handoff: 2026-12-17. Stages 1–4 are approved. Stage 5 is
-  implemented and verified on `counter-improvements`; Stage 6 awaits team approval.
+- Last update of this handoff: 2026-12-17. Stages 1–5 are approved. Stage 6 notebook, documentation and submission builder
+  are prepared on `counter-improvements`. The final slides and ZIP creation are pending at the team member’s request.
 
 ---
 
@@ -42,7 +42,7 @@ Read these files in this order:
 | --- | --- | --- |
 | 1 | `README.md` | Project overview and data layout |
 | 2 | `ml/SPEC.md` | **The plan** for the ML pipeline (stages 1–6), file list, outputs, submission zip |
-| 3 | `ml/PROCESS.md` | **What was actually done**, stage by stage: decisions, results, problems, team decisions. Stages 1–5 are written |
+| 3 | `ml/PROCESS.md` | **What was actually done**, stage by stage: decisions, results, problems, team decisions. Stages 1–6 are written |
 | 4 | `docs/development-process.md` | Full history of the shot counter |
 | 5 | `docs/counting.md` | The final counter's rules and settings |
 | 6 | `src/basketball_shots/counting.py` | Counter code: `find_shot_peaks`, `confirm_shots`, `confirm_arm_raise`, `final_shots`, `count_recording` |
@@ -92,6 +92,7 @@ scripts/
   plot_recordings.py       plots/<shot_type>/<recording>.png (rejected peaks marked with a black X)
   experiment_detection.py  arm/combined/DTW/smoothing experiments -> results/, plots_experiments/
   search_configs.py, search_smoothing.py   large configuration searches (showed over-fitting)
+  make_submission.py       validate and package final deliverables when slides are exported
 
 tests/                     34 counter/preprocessing tests
 docs/                      counting.md, data-processing.md, detection-experiments.md, development-process.md
@@ -108,6 +109,8 @@ ml/
   export_counting.py       Stage 5, true vs. detected counts
   predict_recording.py     raw recording -> held-out model -> shot predictions and counts
   run_all.py               rebuild preprocessing and stages 1–5
+  shot_classification.ipynb  executed final notebook
+  README.md                reproduction and submission instructions
   tests/                   54 tests, including signal subsets and raw prediction
   data/                    windows.csv, windows.npz, features.csv, feature_list.md
   results/00_data/  01_decision_tree/  02_models/  03_sensors/  04_counting/
@@ -268,7 +271,7 @@ The team works **stage by stage**:
    to run / Decisions and why / Results / Problems found / Team decision.
 5. **Wait for approval before starting the next stage.**
 
-### Stage 5: which sensors work best + counting export (implemented, review pending)
+### Stage 5: which sensors work best + counting export (approved)
 
 The seven signal subsets were evaluated using the approved Random Forest, the Stage 4
 nested CV splits and the same detected windows. Mean test accuracy and macro F1:
@@ -298,51 +301,42 @@ nested CV splits and the same detected windows. Mean test accuracy and macro F1:
 - All 54 ML tests and 34 counter/preprocessing tests passed. The detailed Stage 5
   record, including limitations and setup, is in `ml/PROCESS.md`.
 
-**Review gate:** approve the Stage 5 ranking and conclusions before starting Stage 6.
+**Team decision:** approved to proceed on December 17. Use accel-only Random Forest
+for classification and the established three-signal detector.
 
-### Stage 6: notebook + submission (spec sections 10–12)
+### Stage 6: notebook + submission (ready for final slide export)
 
-**`ml/shot_classification.ipynb`:**
-- Run it top to bottom and save it with its outputs.
-- It should import the `ml/` modules and read `ml/results/`; keep heavy computation in
-  the `.py` files.
-- Sections:
-  1. Problem and pipeline
-  2. Data: participants, instances per participant, window size and overlap, raw-signal
-     plots per class
-  3. Shot counting: method and results table
-  4. Features
-  5. Decision-tree exploration: overfitting, importance, depth curve
-  6. Model comparison: A vs. B, train/validation/test, confusion matrices, best
-     hyperparameters, the KNN/Aditya example
-  7. Sensor comparison
-  8. Findings, limitations and conclusions. Limitations to cover:
-     - only 3 players, all recorded on the same day
-     - labels come from the recording, not from each shot
-     - the counter was tuned on the same data
-     - players differ in shot strength (Aditya)
-     - SelectKBest keeps duplicate features together
-     - four adjacent window pairs overlap; three cross stratified test folds
-     - five extra detections inherit their recording labels; sensor subset ranking
-       needs independent validation
+Completed:
 
-**Other files:**
-- `ml/README.md`: how to run everything, and what each output means.
-- `TEAM.md`: Neal Patel, Aditya Sathishkumar, Jayant.
-- `scripts/make_submission.py --slides <path>`: builds `submission/cs328_final_project.zip`
-  with this layout:
-  ```
-  notebook/
-  code/      src/, scripts/, ml/*.py, tests/, requirements.txt
-  data/      raw/, smoothed/, labels/, ML windows + features
-  results/
-  slides/
-  docs/
-  ```
-- Update `README.md` with a link to `ml/` and the notebook. Its "No classifier has been
-  trained" line is out of date.
-- Add a "Classification" section to `docs/development-process.md` that summarises
-  `ml/PROCESS.md`.
+- `ml/shot_classification.ipynb`: executed with saved tables and figures. Covers all
+  eight spec sections, including raw/filtered signals per class, segmentation, count
+  error, features, nested-CV comparison, confusion matrices, sensor ablation, and a
+  raw Neal-three-pointer demonstration with the accel-only held-out-player forest.
+- `ml/README.md`, `README.md`, `TEAM.md`, `docs/development-process.md` and
+  `ml/PROCESS.md`: updated project findings and reproducibility instructions.
+- `scripts/make_submission.py`: validates inputs and builds the spec's archive layout
+  after a final exported PDF/PPTX is provided. `--check` verifies the manifest without
+  writing a ZIP. All 88 tests pass.
+
+Run from the repository root using `.venv-ml`:
+
+```sh
+python scripts/make_submission.py --check
+```
+
+**Remaining team actions:** finalize the existing [Google Slides deck](https://docs.google.com/presentation/d/14nL3RrXBtsDo-uFeOsnZ_QkCXkslHRI0i1jaWfAt1_U/edit?usp=sharing),
+export it as a PDF or PPTX, then run:
+
+```sh
+python scripts/make_submission.py --check --slides /path/to/final-slides.pdf
+python scripts/make_submission.py --slides /path/to/final-slides.pdf
+```
+
+The final archive will be `submission/cs328_final_project.zip` with `notebook/`,
+`code/`, `data/`, `results/`, `slides/`, and `docs/`, plus a root README with
+instructions. On December 17 the team member explicitly requested that the ZIP
+remain uncreated until the slides are ready. Review the slides and submit the ZIP
+on Canvas and share the deck with the professor when the team is ready.
 
 ### Slides (not code, but due with the submission)
 
@@ -356,7 +350,18 @@ The presentation is 8 minutes plus 2 minutes of Q&A. Rubric (Piazza @204):
 | Results | Confusion matrix, accuracy / precision / recall, counting results, best model, features and sensors |
 | Conclusions | What we learned |
 
-Most of the figures are already in `ml/results/` and `plots/`.
+Use the existing slide deck; the team will edit it later. The notebook is the source
+for final numbers and visuals. Suggested timing and evidence:
+
+| Time | Evidence |
+| --- | --- |
+| 0:00–0:30 | Problem and pipeline: phone on dominant bicep, detect → segment → classify → count by type |
+| 0:30–2:00 | 3 players, 12 sessions, 120 attempts; notebook raw/filtered plots, 5 Hz accel and 10 Hz gyro; 2.5 s windows |
+| 2:00–4:00 | 108 features, nested grouped/stratified CV, feature selection and three tuned models |
+| 4:00–7:00 | 125 vs. 120 attempts, MAE 0.417, MAPE 4.17%; `ml/results/02_models/group_vs_stratified.png`, `rf_feature_importance.png`, `ml/results/03_sensors/sensor_comparison.png`; notebook's accel-only RF confusion matrix and precision/recall |
+| 7:00–8:00 | Accel-only RF 81.4% new-player accuracy and 0.802 F1; Aditya's softer free throws, 3 players, unannotated extras, and need for independent data |
+| 8:00–10:00 | Q&A; notebook and `ml/PROCESS.md` have metrics, thresholds and hyperparameters |
+
 
 ---
 

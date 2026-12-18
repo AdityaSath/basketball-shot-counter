@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pandas as pd
 
-from common import CLASSES, LABEL_FILE, ML_RESULTS, PLAYERS, SIGNALS, load_features
+from common import CLASSES, FEATURES_CSV, LABEL_FILE, ML_RESULTS, PLAYERS, SIGNALS, load_features
 from features import window_features
 from run_models import build_pipeline
 from run_sensors import SENSOR_SUBSETS, select_sensor_features
@@ -23,11 +23,13 @@ from basketball_shots.io import load_labels
 from basketball_shots.preprocessing import read_and_filter_recording
 
 
-def train_held_out_model(subset: str, held_out_player: str):
+def train_held_out_model(subset: str, held_out_player: str,
+                         features_path: Path = FEATURES_CSV,
+                         per_fold_path: Path = ML_RESULTS / "03_sensors" / "per_fold.csv"):
     """Recreate a fitted Stage 5 outer-fold forest from its inner-CV choice."""
-    X, y, groups, _ = load_features()
+    X, y, groups, _ = load_features(features_path)
     selected = select_sensor_features(X, subset)
-    per_fold = pd.read_csv(ML_RESULTS / "03_sensors" / "per_fold.csv", dtype=str,
+    per_fold = pd.read_csv(per_fold_path, dtype=str,
                            keep_default_na=False)
     match = per_fold[(per_fold.subset == subset) & (per_fold.scheme == "group") &
                      (per_fold.test_player == held_out_player)]
@@ -67,7 +69,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording", type=Path, help="Raw recording directory containing sensor CSVs")
     parser.add_argument("--held-out-player", required=True, choices=PLAYERS)
-    parser.add_argument("--subset", choices=SENSOR_SUBSETS, default="all")
+    parser.add_argument("--subset", choices=SENSOR_SUBSETS, default="accel",
+                        help="Classifier signal subset (default: accel)")
     args = parser.parse_args()
     labels = load_labels(LABEL_FILE).set_index("recording_id")
     if args.recording.name in labels.index:

@@ -5,33 +5,72 @@ classify each as `layup`, `free_throw`, or `three_pointer`, and count attempts b
 The phone was strapped to the side of the participant's dominant-arm bicep.
 This project counts attempts; made/missed baskets require separate ground truth.
 
-Current status: data extracted and inventoried; the first Python preprocessing
-stage is implemented. Run `.venv/bin/python scripts/process_data.py` to create
-one synchronized, smoothed CSV per recording in `data/smoothed/`. See
-[data processing](docs/data-processing.md) for setup, methods, outputs, and checks.
-The selected filters are **5 Hz low-pass Butterworth for acceleration** and
-**10 Hz low-pass Butterworth for gyroscope**, both fourth-order designs with
-offline forward/backward application. Raw and smoothed data are the only retained
-data sets; exploratory filter comparisons have been removed.
-Signal processing uses **accelerometer magnitude and gyroscope magnitude**, plus
-**arm angle** from the gravity vector. Compute `sqrt(x² + y² + z²)` at each original
-sample, then align/resample and filter those two scalar signals. Arm angle
-(`arm_angle_deg`) is the angle between the current gravity direction and the
-recording's usual direction, i.e. how far the upper arm is raised; it does not
-depend on how the phone was strapped. Timestamps and edge flags are metadata.
-A single `find_peaks` counting routine is used for every shot type (detection
-first, classification later). Run `.venv/bin/python scripts/count_shots.py` for
-independent accel/gyro counts, `scripts/compare_counts.py` for old vs. new
-settings, and `scripts/plot_recordings.py` for per-recording plots in `plots/`.
-See [counting](docs/counting.md) for the settings and how they were chosen, and
-[development process](docs/development-process.md) for the full history of what
-was tried, measured and decided.
-Arm-angle, combined-signal, DTW and smoothing experiments are in
-[detection experiments](docs/detection-experiments.md)
-(`scripts/experiment_detection.py`). Shot-type labels for all 12 recordings,
-including the two identified from the phone's recording list, are in
-`data/labels/recording_labels.csv`; plots are grouped by shot type.
-No classifier has been trained, and counting accuracy has not yet been evaluated.
+## Current status
+
+The complete Python pipeline reads raw phone sensors, filters and synchronizes their
+magnitudes, detects shot attempts, segments shot windows, extracts features, and
+classifies each event. Three participants collected 12 sessions of 10 attempts each.
+The rule-based counter detects 125 attempts; Random Forest using accelerometer
+magnitude features has the highest mean held-out-player classification score.
+
+| Result | Value |
+| --- | ---: |
+| True / detected attempts | 120 / 125 |
+| Mean absolute count error per session | 0.417 attempts |
+| Mean absolute percentage count error | 4.17% |
+| Best all-feature model, held-out-player macro F1 | Random Forest, 0.780 |
+| Accel-only Random Forest, mean held-out-player accuracy / F1 | 81.4% / 0.802 |
+| Accel-only Random Forest, mean stratified accuracy / F1 | 92.8% / 0.927 |
+
+Classification scores compare predicted shot types with recording-level labels on
+125 detected windows. There are three players, and the detector was tuned using
+these same sessions. See the [ML process log](ml/PROCESS.md) for the full evaluation
+and limitations.
+
+### Run the project
+
+Use Python 3.11 and the pinned dependencies:
+
+```sh
+python3.11 -m venv .venv-ml
+source .venv-ml/bin/activate
+python -m pip install -r requirements.txt
+python scripts/process_data.py
+jupyter notebook ml/shot_classification.ipynb
+```
+
+- [Executed notebook](ml/shot_classification.ipynb) — main technical deliverable.
+- [ML guide](ml/README.md) — commands, model results, raw-recording inference and final submission preparation.
+- [Data processing](docs/data-processing.md) — preprocessing and filtering.
+- [Counting](docs/counting.md) and [development history](docs/development-process.md) — detection settings and experimentation.
+- [Team](TEAM.md).
+
+A single command rebuilds the experiments: `python ml/run_all.py`. To run the
+raw-recording demonstration using a held-out-player classifier:
+
+```sh
+python ml/predict_recording.py data/raw/neal_3-2026-12-11_21-53-05 --held-out-player neal
+```
+
+The selected filters are fourth-order low-pass Butterworth designs at 5 Hz for
+acceleration and 10 Hz for gyroscope, applied forward and backward. The signals
+are accelerometer magnitude, gyroscope magnitude, and gravity-derived arm angle.
+The detector uses all three signals; the selected classifier uses acceleration-derived
+features from each 2.5-second window. Raw and smoothed recordings are retained along
+with derived windows, features, and evaluation outputs.
+
+### Final submission
+
+The notebook, code, data, results and documentation are prepared. The existing Google
+Slides deck is pending the team's final edits and export. Check the project inputs
+without creating an archive:
+
+```sh
+python scripts/make_submission.py --check
+```
+
+When the slides are finalized, run `python scripts/make_submission.py --slides /path/to/final-slides.pdf`
+to create `submission/cs328_final_project.zip`. See the [ML guide](ml/README.md).
 
 ## Prepared data
 
@@ -50,7 +89,7 @@ basketball-shot-counter/
   data/
     raw/<archive-stem>/*.csv       Extracted streams, one directory per recording
     raw/inventory.csv              Recording and timing inventory
-    smoothed/<archive-stem>.csv    Two filtered magnitudes, time, edge flag
+    smoothed/<archive-stem>.csv    Filtered magnitudes, arm angle, time, edge flag
     smoothed/manifest.json         Settings, source hashes, and timing QA
   README.md
   scripts/prepare_data.py
@@ -62,14 +101,13 @@ inventory writing to avoid retaining duplicate raw data. Running it with no new
 ZIPs leaves existing recordings alone. `raw/inventory.csv` is updated;
 store human corrections in a separate manifest during implementation.
 
-Observed on December 13, 2026:
+Collection inventory (initial observations from December 13, updated after team labeling):
 
 | Item | Observed value |
 | --- | --- |
 | Recording archives / extracted files | 12 / 96 |
-| Filename-inferred participants | Aditya, Jayant, Neal; confirmation pending |
-| Filename-inferred class counts | 4 layup, 3 free throw, 3 three-pointer recordings |
-| Unlabeled recordings | `2026-12-11_22-01-36`, `2026-12-11_22-03-18` |
+| Participants | Aditya, Jayant, Neal |
+| Labeled recordings per class | 4 layup, 4 free throw, 4 three-pointer |
 | Duration | 34–92 seconds per recording; approximately 11.5 minutes total |
 | Main streams | `Accelerometer.csv`, `Gyroscope.csv` |
 | Additional streams | Gravity, Orientation, AccelerometerUncalibrated, GyroscopeUncalibrated |
@@ -77,18 +115,19 @@ Observed on December 13, 2026:
 | Median accel/gyro sampling rate | Approximately 100 Hz |
 | Initial timestamp checks | No nonincreasing timestamps or gaps greater than 3× median interval in accel/gyro |
 | Annotation files | All 12 are empty |
-| Device metadata | 10 recordings: iPhone 16 Pro Max; 2 unlabeled recordings: iPhone 18 Pro |
+| Device metadata | 10 recordings: iPhone 16 Pro Max; 2 recordings: iPhone 18 Pro |
 
-Each recording reportedly contains approximately ten same-class shots. This is
-not an exact shot count or a set of shot boundaries. Only three filenames contain
-an explicit `10` hint. Do not infer the number of instances from CSV row counts.
-The extra layup recording may create class imbalance once events are annotated.
+The team confirmed 10 attempts per session. Both timestamp-only recordings were
+identified and labeled in `data/labels/recording_labels.csv`. The 12 sessions
+produce 120 actual attempts; event timestamps are unavailable. These recording-level
+labels are the source of the supervised classification labels.
 
-The two unlabeled recordings remain available for later labeling; exclude them
-from supervised training, validation, and scored testing until verified. Do not
-guess their labels or use model predictions as evaluation ground truth.
+## Original planning notes (December 13, 2026)
 
-## Thirty-minute planning session
+The following records the original project plan. The implemented methods, chosen
+parameters and actual results are documented in the current ML guide and process log above.
+
+### Thirty-minute planning session
 
 | Minutes | Decision / deliverable |
 | --- | --- |
@@ -99,7 +138,7 @@ guess their labels or use model predictions as evaluation ground truth.
 | 23–28 | Fix classification and counting metrics and required presentation figures. |
 | 28–30 | Assign implementation work and define the minimum deliverable for tomorrow. |
 
-## Pipeline to implement in Python
+### Pipeline to implement in Python
 
 ```text
 Recording manifest + raw sensor CSVs
@@ -113,7 +152,7 @@ Recording manifest + raw sensor CSVs
   → timestamped events + counts by shot type
 ```
 
-### 1. Manifest and ground truth
+#### 1. Manifest and ground truth
 
 Create `annotations/recordings.csv` with `recording_id`, `participant_id`,
 `shot_type`, `label_verified`, `true_shot_count`, `sensor_location`, `handedness`,
@@ -131,7 +170,7 @@ Keep evaluation annotations independent of detector outputs; reference labels
 must not simply confirm the peaks selected by the proposed detector. Test labels
 may be prepared independently, but test signals and labels must not guide tuning.
 
-### 2. Honest train/validation/test split
+#### 2. Honest train/validation/test split
 
 Freeze the split before exploring class-specific signal patterns or fitting any
 data-dependent transformations. Basic extraction and timestamp QA are already done.
@@ -156,7 +195,7 @@ settings on development folds too. Refit the selected approach on all developmen
 data, freeze it, and evaluate the final holdout once. If we later tune against
 those results, that holdout becomes development data and a new test set is needed.
 
-### 3. Load, synchronize, and filter
+#### 3. Load, synchronize, and filter
 
 - Use pandas/NumPy; validate numeric axes, missing/nonfinite values, duplicates,
   recording gaps, and signal clipping. Use `seconds_elapsed` for alignment; avoid
@@ -177,7 +216,7 @@ those results, that holdout becomes development data and a new test set is neede
   All later segmentation, feature engineering, classification, and counting use
   these two scalar signals. Raw x/y/z are used only to calculate magnitudes.
 
-### 4. Segment individual shots and reject background
+#### 4. Segment individual shots and reject background
 
 Two useful experiments answer different questions:
 
@@ -210,7 +249,7 @@ threshold alone needs validation and is not evidence of reliable rejection.
 Only retain an event if its complete window is available, or document a consistent
 boundary-padding policy; account for excluded edge events when reporting results.
 
-### 5. Features and classifiers
+#### 5. Features and classifiers
 
 For each of the two magnitude channels, start with mean, standard deviation, RMS,
 min/max, range, and interquartile range. Add peak prominence/count and magnitude
@@ -245,7 +284,7 @@ and input requirements before selecting one. Compare frozen embeddings first;
 fine-tuning on this small collection risks overfitting. It is optional for the
 rubric and should not delay evaluated counting results.
 
-### 6. Evaluation and experiments
+#### 6. Evaluation and experiments
 
 Report classification and detection separately, then report the combined system.
 
@@ -275,7 +314,7 @@ Export `model_comparison.csv`, `classification_report.csv`, `event_metrics.csv`,
 and the definition of each reported metric. Small participant counts limit claims
 about performance on new people, even if shot-level accuracy is high.
 
-## Implementation order and finish criteria
+### Implementation order and finish criteria
 
 Loading and preprocessing are implemented; the remaining modules are planned:
 
