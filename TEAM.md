@@ -2,6 +2,6 @@
 
 - Neal Patel
 - Aditya Sathishkumar
-- Jayant
+- Jayant Manem
 
 Basketball shot counting and classification with phone inertial sensors.

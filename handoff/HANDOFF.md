@@ -7,7 +7,7 @@ fully, then follow **Step 1** (learn the codebase) before changing anything.
 - **Branch to work on:** `counter-improvements`. All of the work below is on this branch;
   **do not merge into `main`** unless the team says so.
 - **Course:** COMPSCI 328 Mobile Health Sensing & Analytics (UMass, Prof. Deepak Ganesan).
-- **Team:** Neal Patel, Aditya Sathishkumar, Jayant.
+- **Team:** Neal Patel, Aditya Sathishkumar, Jayant Manem.
 - **Deadline:** Canvas "Final Project", **Fri Dec 18, 2026, 11:59 PM ET**. Submit one zip:
   Jupyter notebook + scripts, dataset(s), slide deck, optional report, team list. Share
   the slides with dganesan@umass.edu.
