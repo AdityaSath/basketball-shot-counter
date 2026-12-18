@@ -248,16 +248,19 @@ The notebook imports the `ml/` modules; heavy work stays in `.py` files.
 
 ## 12. Submission zip
 
+Validate with `python scripts/make_submission.py --check`. Once the team finalizes and
+exports the existing Google Slides deck, run
 `python scripts/make_submission.py --slides /path/to/slides.pdf` →
 `submission/cs328_final_project.zip`:
 
 ```
+README.md (instructions for the extracted submission)
 notebook/shot_classification.ipynb
 code/    src/, scripts/, ml/*.py, tests/, requirements.txt
-data/    raw/ (43 MB), smoothed/, labels/, ml windows + features
-results/ ml/results/, plots/, plots_experiments/, results/
+data/    raw/ (43 MB), smoothed/, labels/, ml/ windows + features
+results/ ml/, plots/, plots_experiments/, counter/
 slides/  (file passed with --slides)
-docs/    README.md, docs/, TEAM.md
+docs/    README.md, docs/, ml/{README,SPEC,PROCESS}.md, TEAM.md
 ```
 
 ---

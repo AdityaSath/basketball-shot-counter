@@ -941,7 +941,124 @@ full `run_all.py` sequence was not rerun as one command after Stage 5.
 
 ### Team decision
 
-Stage 5 implementation and verification are complete. Recommend accelerometer magnitude
-for the Random Forest classifier because it has the highest average held-out-player F1
-and uses 35 features. Keep the established three-signal counting pipeline. Sensor ranking
-and Stage 6 are awaiting team review and approval.
+Stage 5 implementation and verification were approved for the next stage by the team
+member on December 17. Use accelerometer magnitude for the Random Forest classifier
+because it has the highest average held-out-player F1 and uses 35 features. Keep the
+established three-signal counting pipeline.
+
+---
+
+## Stage 6: Final notebook, documentation and submission preparation
+
+### Goal
+
+Present the completed Python pipeline and its findings in an executed notebook aligned
+with the presentation rubric, document reproducibility, and make the final project
+ready for packaging once the team finalizes the existing slide deck.
+
+### What was built and how to run
+
+| File | Purpose |
+| --- | --- |
+| `ml/shot_classification.ipynb` | Main deliverable, with saved plots, tables, discussion and raw-recording demo |
+| `ml/README.md` | Setup, full pipeline commands, artifact descriptions, inference and submission instructions |
+| `README.md`, `docs/development-process.md` | Current status and classification findings alongside the development history |
+| `TEAM.md` | Team member list |
+| `scripts/make_submission.py` | Validates the inputs and creates the submission ZIP with the requested directory structure when a final deck is exported |
+
+```sh
+source .venv-ml/bin/activate
+jupyter notebook ml/shot_classification.ipynb
+python scripts/make_submission.py --check
+```
+
+When the existing Google Slides deck is finalized, export it and run:
+
+```sh
+python scripts/make_submission.py --check --slides /path/to/final-slides.pdf
+python scripts/make_submission.py --slides /path/to/final-slides.pdf
+```
+
+### Decisions and why
+
+- The notebook reads the saved model and sensor results and produces lightweight plots
+  and summaries. The expensive grid searches remain in Python scripts. It supports
+  both the original repository layout and the extracted submission ZIP layout.
+- Use grouped CV as the primary estimate of new-player performance and distinguish
+  average per-fold scores from pooled metrics. The demo refits the accel-only forest
+  using the saved inner-CV parameters of Neal's held-out fold. The training helper
+  accepts explicit feature and parameter files for the submission layout.
+- Include the raw and filtered data, the derived ML windows and features, the complete
+  source code and tests, experiment outputs, the executed notebook, slides and docs.
+  The ZIP builder uses a validated input manifest, excludes hidden files and bytecode,
+  and checks ZIP integrity before replacing the destination when invoked to build it.
+- The team requested retaining the existing Google Slides deck for later edits and
+  explicitly asked to defer ZIP creation until the slide deck is ready. The `--check`
+  mode verifies readiness without creating an archive. No data copies are retained.
+
+### Results
+
+- The notebook executed top to bottom with 14 code cells and 11 saved visualizations.
+  Its sections cover the eight requirements in the spec, including original raw
+  accel/gyro traces for all three classes and their filtered counterparts.
+- Detection: 125 vs. 120 attempts, MAE 0.417, MAPE 4.17%, exact counts in 8/12 sessions.
+- Classification: the all-feature Random Forest has the highest mean grouped F1
+  (0.780) among the three tuned models. The accel-only RF leads the seven-subset
+  comparison (81.4% mean grouped accuracy, 0.802 F1; 92.8% stratified accuracy,
+  0.927 F1). Pooled grouped accuracy is 97/125 (77.6%) for accel-only RF.
+- Inference example: Neal's ten three-pointers were detected and classified correctly
+  while the forest was trained on the other two players.
+- Verification: all 54 ML and 34 preprocessing/counter tests passed. The notebook
+  was executed both in the repository and in a temporary simulation of the submission
+  directory layout. The simulated layout linked the existing data and results and
+  copied only the source code; it was removed afterward. The final saved notebook
+  includes all executed outputs; all 11 plots were visually reviewed.
+- The packaging dry run validated 242 input files before the future slide export.
+  No submission archive was created. The end-to-end archive write will be checked
+  when the team provides the finalized deck.
+
+### Problems found
+
+- Jupyter needs local kernel communication; the local kernel was permitted and the
+  notebook executed successfully. The plotting modules use Matplotlib's noninteractive
+  backend for batch plots, so the notebook explicitly enables the inline backend.
+- The notebook documents recording-level labels, five extra detected windows,
+  overlapping windows, small participant count, counter tuning on the same recordings,
+  redundant features, player variation, and the need for independent evaluation.
+- The final slide export is pending. The exact ZIP is intentionally deferred so that
+  the final deck version is included.
+
+### Team decision
+
+The team approved proceeding from Stage 5 on December 17. Stage 6 notebook,
+reproducibility documentation, team list and package builder are complete. The final
+Google Slides edits, export and archive creation remain for the team to request.
+
+
+### Follow-up: complete held-out raw-recording test (December 18)
+
+`ml/evaluate_pipeline.py` runs the selected accel-only Random Forest against every
+raw recording from a held-out player. For each split, the model is refit on the
+other two players' features with their training-only inner-CV parameters. Test
+sensor CSVs are read and processed through the entire pipeline before the recording
+labels are used for scoring. No additional sensor datasets are saved.
+
+```sh
+python ml/evaluate_pipeline.py --held-out-player neal --show-events
+python ml/evaluate_pipeline.py
+```
+
+The first command trains on Aditya and Jayant (95 detected training windows) and
+holds out all three Neal sessions. It detects 30/30 attempts, with 26/30 matching
+class labels (86.7%). All layups and three-pointers match, while six of ten free
+throws match. The second command independently holds out each player. Across the
+12 raw sessions it detects 125/120 attempts, with pooled classification agreement
+97/125 (77.6%) and mean per-player agreement 81.4%. Predicted class totals are
+53 layups, 33 free throws and 39 three-pointers (40 actual per class). Eight of
+12 sessions match the total count and four match every class count. The output
+includes individual event timestamps when `--show-events` is supplied, per-session
+counts, aggregate class counts, count errors and the confusion matrix.
+
+These splits evaluate classifier performance on players excluded from fitting.
+The detector and accelerometer-only feature subset were selected using this
+collection, and the recording labels provide weak event-level ground truth.
